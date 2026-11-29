@@ -146,6 +146,23 @@ describe("AgentMessage", () => {
     expect(screen.getByText(/12 earlier messages/)).toBeTruthy();
   });
 
+  it("says what he remembered", () => {
+    render(
+      <AgentMessage
+        onAuthorize={async () => true}
+        turn={withSegments({
+          kind: "memory",
+          iter: 1,
+          done: true,
+          changes: [{ action: "remembered", name: "diet", value: "Is vegetarian." }],
+        })}
+      />,
+    );
+
+    expect(screen.getByText(/Remembered/)).toBeTruthy();
+    expect(screen.getByText("diet")).toBeTruthy();
+  });
+
   // A message accepted and never answered must not be silent.
   it("says when a message he took was never answered", () => {
     render(

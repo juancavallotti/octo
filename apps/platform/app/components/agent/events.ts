@@ -17,6 +17,9 @@ export type {
   TurnEndEvent,
   CompactionStartEvent,
   CompactionEndEvent,
+  MemoryEvent,
+  MemoryStartEvent,
+  MemoryEndEvent,
   SignalEvent,
   DoneEvent,
   ErrorEvent,
@@ -24,6 +27,7 @@ export type {
 } from "./frames";
 
 import type { AgentEvent, NavigateEvent, SSEFrame } from "./frames";
+import { parseMemoryEvent } from "./memory";
 
 const str = (v: unknown): v is string => typeof v === "string";
 
@@ -163,9 +167,9 @@ export function parseAgentEvent(data: string): AgentEvent | null {
       };
 
     default:
-      // A kind this build has never heard of is a configuration somebody chose,
-      // not a failure. Skipping it beats throwing mid-stream.
-      return null;
+      // The memory frames are read in memory.ts. Anything else this build has never
+      // heard of is a configuration somebody chose, not a failure: null skips it.
+      return parseMemoryEvent(frame, iteration);
   }
 }
 

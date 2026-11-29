@@ -52,6 +52,8 @@ function statusOf(turn: Turn | undefined): string | null {
     }
     case "compaction":
       return last.done ? "Thinking…" : "Shortening the conversation…";
+    case "memory":
+      return last.done ? "Thinking…" : "Remembering…";
     case "signal":
       return "Taking your message into account…";
     case "text":

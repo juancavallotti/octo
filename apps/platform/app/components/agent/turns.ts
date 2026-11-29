@@ -9,7 +9,10 @@
 import type { AgentEvent } from "./frames";
 import { holdTool, mapRun, settleAuthorization, type Authorization } from "./authorization";
 
+import { finishMemory, noteMemory, type MemoryChange } from "./memory";
+
 export type { Authorization } from "./authorization";
+export type { MemoryChange } from "./memory";
 
 /** One tool the agent called, and how it went. */
 export interface ToolRun {
@@ -43,7 +46,8 @@ export type Segment =
   | { kind: "tools"; iter: number; runs: ToolRun[] }
   | { kind: "text"; iter: number; text: string }
   | { kind: "compaction"; iter: number; strategy: string; done: boolean; dropped?: number }
-  | { kind: "signal"; iter: number; signal: string; text?: string };
+  | { kind: "signal"; iter: number; signal: string; text?: string }
+  | { kind: "memory"; iter: number; changes: MemoryChange[]; done: boolean };
 
 /**
  * What became of a message sent while he was already working.
@@ -215,6 +219,17 @@ export function reduce(turn: Turn, event: AgentEvent): Turn {
 
     case "compaction_end":
       return withSegments(turn, finishCompaction(turn.segments, event.dropped));
+
+    // The classifier is bracketed so the wait shows; a change from the agent's own
+    // tool arrives unbracketed and is a finished segment of its own.
+    case "memory_start":
+      return push(turn, { kind: "memory", iter, changes: [], done: false });
+
+    case "memory":
+      return withSegments(turn, noteMemory(turn.segments, iter, event));
+
+    case "memory_end":
+      return withSegments(turn, finishMemory(turn.segments));
 
     // Something that reached the run from outside it. An answer to a gated call
     // belongs on the call that asked rather than in the log.

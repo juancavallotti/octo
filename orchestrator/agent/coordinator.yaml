@@ -263,7 +263,7 @@ flows:
         # reads titles from a listing shows the conversation somebody is in as
         # nameless until something reloads it.
         emit: [thinking, text, tool_call, tool_authorization, tool_result, turn_end,
-               compaction_start, compaction_end, signal, thread_title,
+               compaction_start, compaction_end, signal, thread_title, memory,
                done, error, guardrail]
         events:
           process:

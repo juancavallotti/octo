@@ -202,6 +202,39 @@ describe("reduce", () => {
     ]);
   });
 
+  it("gathers the classifier's changes into one segment it closes on memory_end", () => {
+    const turn = run(
+      { type: "memory_start", iteration: 1 },
+      { type: "memory", iteration: 1, action: "remembered", name: "diet", value: "Is vegetarian.", source: "classifier" },
+      { type: "memory", iteration: 1, action: "forgotten", name: "pet", source: "classifier" },
+      { type: "memory_end", iteration: 1, count: 2 },
+    );
+
+    expect(turn.segments).toEqual([
+      {
+        kind: "memory",
+        iter: 1,
+        done: true,
+        changes: [
+          { action: "remembered", name: "diet", value: "Is vegetarian." },
+          { action: "forgotten", name: "pet", value: undefined },
+        ],
+      },
+    ]);
+  });
+
+  it("shows a change from the agent's own tool as a finished segment", () => {
+    const turn = run(
+      { type: "memory", iteration: 1, action: "remembered", name: "lang", value: "Prefers Go.", source: "tool" },
+      { type: "memory", iteration: 2, action: "updated", name: "lang", value: "Prefers Rust.", source: "tool" },
+    );
+
+    expect(turn.segments.map((s) => s.kind === "memory" && [s.iter, s.done, s.changes.length])).toEqual([
+      [1, true, 1],
+      [2, true, 1],
+    ]);
+  });
+
   // A stream can be joined late, or a kind filtered out of `emit`. An end with no
   // start must not invent one, or the panel reports a compaction that it never saw
   // begin and cannot say anything about.
