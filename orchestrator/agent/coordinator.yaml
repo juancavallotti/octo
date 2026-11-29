@@ -172,7 +172,7 @@ flows:
         # destroy every conversation anyone has had with him.
         agentId: dr-octo
         userId: vars.userKey
-        userMemory: true
+        userMemory: tools
 
         # Naming a conversation, which is the one thing about it the runtime
         # cannot decide: what an exchange was ABOUT is a judgement, and a

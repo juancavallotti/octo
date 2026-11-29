@@ -605,8 +605,12 @@ type aiAgent struct {
 	// history is historyRecord or historyOff: whether completed turns reach the
 	// durable conversation record.
 	history string
-	// userMemory gives the model the remember/forget/search_memory tools.
-	userMemory bool
+	// userMemory is how facts about the person are kept: by the model through
+	// tools, by the classifier after each exchange, or both. Empty is off.
+	userMemory userMemoryMode
+	// classifierPrompt is the classifier's policy, the default or the author's.
+	// Empty when the classifier is not on.
+	classifierPrompt string
 	// memoryNamespace is the KV namespace this agent's transcripts live in: the
 	// persistent user namespace, or the volatile one when memoryVolatile is set.
 	memoryNamespace string
@@ -755,11 +759,11 @@ func agentToolSet(cfg agentSettings, tools []core.LLMTool) ([]agentSkill, []core
 	if len(skills) > 0 {
 		tools = append(tools, loadSkillTool(skills))
 	}
-	if cfg.UserMemory {
+	if mode := userMemoryMode(cfg.UserMemory); mode.on() {
 		if err := rejectMemoryToolCollision(tools); err != nil {
 			return nil, nil, err
 		}
-		tools = append(tools, userMemoryTools()...)
+		tools = append(tools, userMemoryTools(mode)...)
 	}
 	return skills, tools, nil
 }

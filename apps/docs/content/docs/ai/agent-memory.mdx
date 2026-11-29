@@ -227,7 +227,7 @@ the runtime stores three separate things instead:
         agentId: support-agent          # opts into first-class memory
         memoryThreadId: body.threadId
         userId: body.userId             # who is on the other side
-        userMemory: true                # remember/forget/search_memory tools
+        userMemory: tools               # remember/forget/search_memory tools
         prompt: |
           Help the customer.
         tools: [...]
@@ -250,7 +250,7 @@ ranks by similarity and falls back to text matching where it is not.
 <Callout type="warn">
 `agentId` is stated by you, never derived from the block's position, so renaming
 or moving the block cannot destroy the conversations stored under it. It is
-opt-in: `history: record` or `userMemory: true` without one is a build error
+opt-in: `history: record` or `userMemory` without one is a build error
 rather than a setting quietly ignored.
 </Callout>
 
@@ -278,7 +278,7 @@ truncated.
 
 ### What user memory gives the model
 
-With `userMemory: true` the agent gets `remember`, `forget` and `search_memory`.
+With `userMemory: tools` the agent gets `remember`, `forget` and `search_memory`.
 What it has already remembered is placed in **every request**, so it never has
 to call a tool to find out what it knows. The preamble is bounded and never
 written into the transcript, so correcting a memory between runs replaces it
@@ -358,7 +358,7 @@ tools below cost a round trip the model had to remember to make, and kept every
 fact in one KV object capped at 200 items because `core.KV` cannot list. The
 pattern stays as a worked example of flow-backed tools and for deployments still
 running it. **Dr. Octo used to be the reference implementation of this.** He now
-sets `userMemory: true` and the three flows are gone.
+sets `userMemory: tools` and the three flows are gone.
 </Callout>
 
 For facts that should survive across conversations ("prefers Celsius", "leads

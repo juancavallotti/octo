@@ -38,6 +38,34 @@ const (
 	historyOff    = "off"    // keep working memory, record nothing
 )
 
+// userMemoryMode is who decides what is kept about a person.
+type userMemoryMode string
+
+// The modes userMemory accepts. The zero value is off.
+const (
+	userMemoryByTools      userMemoryMode = "tools"      // the model, through remember/forget
+	userMemoryByClassifier userMemoryMode = "classifier" // a model call after each exchange
+	userMemoryByBoth       userMemoryMode = "both"       // the two together
+)
+
+// on reports whether the agent keeps user memory at all.
+func (m userMemoryMode) on() bool { return m != "" }
+
+// modelWrites reports whether the model is handed remember and forget.
+func (m userMemoryMode) modelWrites() bool {
+	return m == userMemoryByTools || m == userMemoryByBoth
+}
+
+// classifies reports whether each finished exchange goes through the classifier.
+func (m userMemoryMode) classifies() bool {
+	return m == userMemoryByClassifier || m == userMemoryByBoth
+}
+
+// valid reports whether m is one of the accepted modes, off included.
+func (m userMemoryMode) valid() bool {
+	return !m.on() || m.modelWrites() || m.classifies()
+}
+
 // checkpointInterval and checkpointBytes debounce working-memory checkpoints.
 //
 // The design called for a save at the end of every ReAct iteration, and taken
@@ -545,7 +573,7 @@ func nameFromBody(body any) string {
 // run and never stored, which is the same relationship the system prompt has to
 // the conversation.
 func (s *memorySession) memoryPreamble(ctx context.Context) []core.LLMMessage {
-	if !s.active() || !s.agent.userMemory || s.ref.UserID == "" {
+	if !s.active() || !s.agent.userMemory.on() || s.ref.UserID == "" {
 		return nil
 	}
 	memories, err := s.store.Memories(s.with(ctx), s.ref)
@@ -614,6 +642,14 @@ func titleFor(opening string) string {
 // rather than a setting to quietly ignore. The alternative, defaulting agentId
 // from the block's address, was tried and reverted: see agentSettings.AgentID.
 func validateAgentMemoryConfig(cfg agentSettings) error {
+	mode := userMemoryMode(cfg.UserMemory)
+	if !mode.valid() {
+		return fmt.Errorf("ai-agent userMemory must be %q, %q or %q, got %q",
+			userMemoryByTools, userMemoryByClassifier, userMemoryByBoth, cfg.UserMemory)
+	}
+	if strings.TrimSpace(cfg.MemoryClassifierPrompt) != "" && !mode.classifies() {
+		return errors.New("ai-agent memoryClassifierPrompt requires userMemory classifier or both")
+	}
 	if cfg.History != "" && cfg.History != historyRecord && cfg.History != historyOff {
 		return fmt.Errorf("ai-agent history must be %q or %q, got %q",
 			historyRecord, historyOff, cfg.History)
@@ -626,7 +662,7 @@ func validateAgentMemoryConfig(cfg agentSettings) error {
 		case cfg.History == historyRecord:
 			return errors.New(
 				"ai-agent history requires an agentId to record the conversation under")
-		case cfg.UserMemory:
+		case mode.on():
 			return errors.New(
 				"ai-agent userMemory requires an agentId to store the memories under")
 		case strings.TrimSpace(cfg.ForwardContext) != "":
@@ -641,7 +677,7 @@ func validateAgentMemoryConfig(cfg agentSettings) error {
 			"ai-agent agentId requires a memoryThreadId: an agent stores its memory per " +
 				"conversation, and that is what names one")
 	}
-	if cfg.UserMemory && strings.TrimSpace(cfg.UserID) == "" {
+	if mode.on() && strings.TrimSpace(cfg.UserID) == "" {
 		return errors.New("ai-agent userMemory requires a userId to attribute memories to")
 	}
 	return nil
@@ -656,7 +692,7 @@ func validateAgentMemoryConfig(cfg agentSettings) error {
 // the older behaviour building and running unchanged.
 func (b *builder) configureAgentStore(block *aiAgent, cfg agentSettings) error {
 	block.agentID = strings.TrimSpace(cfg.AgentID)
-	block.userMemory = cfg.UserMemory
+	block.userMemory = userMemoryMode(cfg.UserMemory)
 	block.history = cfg.History
 	if block.history == "" {
 		if block.agentID == "" || cfg.MemoryVolatile {
@@ -714,7 +750,23 @@ const searchMemoryLimit = 10
 // remember mostly does not. So what is stored arrives in the request every turn
 // (see memoryPreamble), and the tools are only for the three things that really
 // are decisions: keep this, drop that, go looking for something older.
-func userMemoryTools() []core.LLMTool {
+//
+// Under the classifier the model keeps only search_memory: what is kept is the
+// classifier's decision, and a model that could also write would be a second
+// author the classifier cannot see.
+func userMemoryTools(mode userMemoryMode) []core.LLMTool {
+	search := core.LLMTool{
+		Name: searchMemoryToolName,
+		Description: "Search earlier conversations and remembered facts for something you no " +
+			"longer have in context. Use it when the answer depends on something said before " +
+			"this conversation.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"query":{"type":"string","description":"What to look for, in natural language."}},` +
+			`"required":["query"]}`),
+	}
+	if !mode.modelWrites() {
+		return []core.LLMTool{search}
+	}
 	return []core.LLMTool{
 		{
 			Name: rememberToolName,
@@ -734,15 +786,7 @@ func userMemoryTools() []core.LLMTool {
 				`"name":{"type":"string","description":"The name the memory was stored under."}},` +
 				`"required":["name"]}`),
 		},
-		{
-			Name: searchMemoryToolName,
-			Description: "Search earlier conversations and remembered facts for something you no " +
-				"longer have in context. Use it when the answer depends on something said before " +
-				"this conversation.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
-				`"query":{"type":"string","description":"What to look for, in natural language."}},` +
-				`"required":["query"]}`),
-		},
+		search,
 	}
 }
 
@@ -759,11 +803,17 @@ func (a *aiAgent) runMemoryTool(
 	// flow that declared its own "remember" branch and never asked for user memory
 	// keeps it: the builder only rejects that collision when userMemory is on, so
 	// intercepting here regardless would break a flow that builds fine.
-	if !a.userMemory {
+	if !a.userMemory.on() {
 		return core.LLMToolResult{}, false
 	}
 	switch call.Name {
-	case rememberToolName, forgetToolName, searchMemoryToolName:
+	case searchMemoryToolName:
+	case rememberToolName, forgetToolName:
+		// Reserved under every mode, but only handed over when the model writes: a
+		// classifier-mode model asking for one asked for a tool it was never given.
+		if !a.userMemory.modelWrites() {
+			return errorResult(call, "this agent does not keep memories itself"), true
+		}
 	default:
 		return core.LLMToolResult{}, false
 	}

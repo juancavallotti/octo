@@ -393,14 +393,24 @@ func TestAgentStoreConfigRequiresAgentID(t *testing.T) {
 		cfg  func(*types.BlockConfig)
 	}{
 		{"history without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["history"] = historyRecord }},
-		{"userMemory without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["userMemory"] = true }},
+		{"userMemory without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["userMemory"] = "tools" }},
 		{"agentId without a thread", "memoryThreadId", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
 			c.Settings["memoryThreadId"] = ""
 		}},
 		{"userMemory without a userId", "userId", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
-			c.Settings["userMemory"] = true
+			c.Settings["userMemory"] = "tools"
+		}},
+		{"userMemory as the old bool", "userMemory", func(c *types.BlockConfig) {
+			c.Settings["agentId"] = "support"
+			c.Settings["userMemory"] = "true"
+		}},
+		{"classifier prompt without the classifier", "memoryClassifierPrompt", func(c *types.BlockConfig) {
+			c.Settings["agentId"] = "support"
+			c.Settings["userId"] = `"alice"`
+			c.Settings["userMemory"] = "tools"
+			c.Settings["memoryClassifierPrompt"] = "Keep only food preferences."
 		}},
 		{"unknown history mode", "history", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
@@ -428,7 +438,7 @@ func TestAgentStoreConfigRequiresAgentID(t *testing.T) {
 func TestAgentUserMemoryRoundTrip(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -469,7 +479,7 @@ func TestAgentUserMemoryRoundTrip(t *testing.T) {
 func TestAgentUserMemoryStaysOutOfTheTranscript(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -496,7 +506,7 @@ func TestAgentUserMemoryStaysOutOfTheTranscript(t *testing.T) {
 func TestAgentUserMemoryForget(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -524,7 +534,7 @@ func TestAgentUserMemoryForget(t *testing.T) {
 func TestAgentUserMemoryRememberReplaces(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -552,7 +562,7 @@ func TestAgentUserMemoryRememberReplaces(t *testing.T) {
 func TestAgentMemoryToolNameCollision(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 	cfg.Settings["tools"] = []map[string]any{toolBranch(rememberToolName, "shadows the built-in", nil)}
 
 	var seen []any
@@ -628,7 +638,7 @@ func TestAgentMemoryToolNamesAreNotClaimedWhenOff(t *testing.T) {
 func TestAgentMemoryPreambleIsBounded(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	ctx, mem, _ := withFakeMemory(context.Background())
 	ref := core.MemoryRef{AgentID: "support", UserID: "alice"}
@@ -717,7 +727,7 @@ func TestAgentStoreDoesNotOverwriteWhatItCouldNotRead(t *testing.T) {
 func TestAgentMemoryPreambleClipsOneOversizedMemory(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	ctx, mem, _ := withFakeMemory(context.Background())
 	ref := core.MemoryRef{AgentID: "support", UserID: "alice"}
