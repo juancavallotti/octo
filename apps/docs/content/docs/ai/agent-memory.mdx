@@ -285,6 +285,18 @@ written into the transcript, so correcting a memory between runs replaces it
 rather than leaving stale copies. This replaces the hand-rolled fact store in
 the last section; if you are starting now, use `userMemory`.
 
+Leaving the decision to the model means it remembers only when it thinks to.
+Set `userMemory: classifier` to have the block decide instead: after each
+answered run, one more model call reads the exchange and the facts already kept,
+then adds, corrects or drops facts by name. The model keeps `search_memory`.
+`userMemory: both` does the two. `memoryClassifierPrompt` replaces the built-in
+policy with your own; see [the memory classifier](/reference/blocks/ai#the-memory-classifier).
+
+Every change, from either path, is reported as a `memory` event, and the
+classifier's call is bracketed by `memory_start` and `memory_end`. Add them to
+`emit` to show "Remembered …" in a streaming UI; see
+[agent events](/reference/blocks/ai#agent-events).
+
 ### Where it is stored
 
 Storage is the deployment's business, not the flow's:
