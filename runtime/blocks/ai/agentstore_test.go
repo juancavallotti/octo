@@ -813,3 +813,37 @@ func TestAgentStoreNamesAnUnansweredConversation(t *testing.T) {
 		t.Errorf("an unanswered conversation is still named, got %q", got)
 	}
 }
+
+// TestAgentMemoryToolsReportMemoryEvents pins the memory event on the tool path:
+// one per accepted write, saying what happened, to what, and who did it.
+func TestAgentMemoryToolsReportMemoryEvents(t *testing.T) {
+	cfg := storeAgentConfig("support")
+	cfg.Settings["userId"] = `"alice"`
+	cfg.Settings["userMemory"] = "tools"
+	path := eventsPath(nil)
+	cfg.Settings["events"] = &path
+	cfg.Settings["emit"] = []string{eventMemory}
+
+	var seen []any
+	var events []map[string]any
+	conn := &scriptedLLM{responses: []*core.LLMResponse{
+		toolCallResp(rememberToolName, `{"name":"lang","value":"Prefers Go."}`),
+		toolCallResp(rememberToolName, `{"name":"lang","value":"Prefers Rust now."}`),
+		toolCallResp(forgetToolName, `{"name":"lang"}`),
+		endTurnResp("done"),
+	}}
+	block := mustBuildAI(t, eventsRegistry(&seen, &events), depsLLM(conn), cfg)
+	ctx, _, _ := withFakeMemory(context.Background())
+	if _, err := block.Process(ctx, aiMessage(t)); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	want := []map[string]any{
+		{"type": eventMemory, "action": memoryRemembered, "name": "lang", "value": "Prefers Go.", "source": memorySourceTool, "iteration": 1},
+		{"type": eventMemory, "action": memoryUpdated, "name": "lang", "value": "Prefers Rust now.", "source": memorySourceTool, "iteration": 2},
+		{"type": eventMemory, "action": memoryForgotten, "name": "lang", "source": memorySourceTool, "iteration": 3},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("memory events =\n%v\nwant\n%v", events, want)
+	}
+}

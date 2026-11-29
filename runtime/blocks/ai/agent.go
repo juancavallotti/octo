@@ -1370,7 +1370,7 @@ func (a *aiAgent) runTools(
 		res, denied, halted := a.gate(ctx, iter, call, *current, run)
 		stopped = stopped || halted
 		if !denied {
-			res, *current = a.runTool(ctx, call, *current, branchBase, sess)
+			res, *current = a.runTool(ctx, iter, call, *current, branchBase, sess)
 		}
 		results = append(results, res)
 		stopped = a.report(ctx, *current, iter, eventToolResult, resultFields(call, res)) || stopped
@@ -1419,7 +1419,7 @@ func (a *aiAgent) runToolsParallel(
 		return results, stopped
 	}
 
-	for outcome := range a.drainToolQueue(ctx, calls, current, branchBase, sess, queue) {
+	for outcome := range a.drainToolQueue(ctx, iter, calls, current, branchBase, sess, queue) {
 		results[outcome.index] = outcome.result
 		stopped = stopped || outcome.stopped
 		stopped = a.report(
@@ -1465,7 +1465,7 @@ func (a *aiAgent) queueTools(
 // block sharing it — including a fork inside one of these very branches, which
 // would then be waiting for a worker its own caller is holding.
 func (a *aiAgent) drainToolQueue(
-	ctx context.Context, calls []core.LLMToolCall, current **types.Message, branchBase string,
+	ctx context.Context, iter int, calls []core.LLMToolCall, current **types.Message, branchBase string,
 	sess *memorySession, queue chan int,
 ) <-chan toolOutcome {
 	done := make(chan toolOutcome, len(queue))
@@ -1486,7 +1486,7 @@ func (a *aiAgent) drainToolQueue(
 				// that scatters (fork included), and not something an agent gets to
 				// redefine for everybody by walking every variable on every turn.
 				branchMsg := (*current).Clone()
-				res, out := a.runTool(ctx, calls[i], branchMsg, branchBase, sess)
+				res, out := a.runTool(ctx, iter, calls[i], branchMsg, branchBase, sess)
 				// The flag is read off the clone as well as the result: RequestStop
 				// writes it into the message it was called on, so a branch that stops
 				// and then fails carries it on the clone while returning nothing.
@@ -1766,7 +1766,7 @@ func (a *aiAgent) persistMemory(
 // aborting the agent. It returns the (possibly updated) current message so shared
 // state carries forward.
 func (a *aiAgent) runTool(
-	ctx context.Context, call core.LLMToolCall, current *types.Message, branchBase string,
+	ctx context.Context, iter int, call core.LLMToolCall, current *types.Message, branchBase string,
 	sess *memorySession,
 ) (core.LLMToolResult, *types.Message) {
 	// The tool name goes in the message, not only in an attribute: the log viewer
@@ -1780,7 +1780,7 @@ func (a *aiAgent) runTool(
 	// flow that asks for it.
 	slog.Debug("ai-agent tool input", "block", a.name, "tool", call.Name, "input", truncForLog(string(call.Input)))
 	started := time.Now()
-	res, out := a.dispatchTool(ctx, call, current, branchBase, sess)
+	res, out := a.dispatchTool(ctx, iter, call, current, branchBase, sess)
 	// The closing line is what makes a run readable after the fact: without it a
 	// tool that took forty seconds, one that errored and one that returned at once
 	// all look identical, because only the call was ever logged.
@@ -1792,7 +1792,7 @@ func (a *aiAgent) runTool(
 // dispatchTool routes one tool call to whatever handles it — a built-in, or the
 // flow branch of that name — and is the body runTool times and logs around.
 func (a *aiAgent) dispatchTool(
-	ctx context.Context, call core.LLMToolCall, current *types.Message, branchBase string,
+	ctx context.Context, iter int, call core.LLMToolCall, current *types.Message, branchBase string,
 	sess *memorySession,
 ) (core.LLMToolResult, *types.Message) {
 	if call.Name == skillLoadToolName {
@@ -1801,7 +1801,7 @@ func (a *aiAgent) dispatchTool(
 	// The built-in memory tools, before the branch lookup, exactly as load_skill is:
 	// they are the agent's own, not something the flow wired, so a branch of the same
 	// name never gets to shadow them. The builder rejects that collision anyway.
-	if res, handled := a.runMemoryTool(ctx, call, sess); handled {
+	if res, handled := a.runMemoryTool(ctx, iter, call, current, sess); handled {
 		return res, current
 	}
 	flow, ok := a.branches[call.Name]

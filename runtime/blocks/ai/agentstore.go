@@ -797,7 +797,7 @@ func userMemoryTools(mode userMemoryMode) []core.LLMTool {
 // is briefly unavailable should cost the model a retry, not take down the
 // conversation it is in the middle of.
 func (a *aiAgent) runMemoryTool(
-	ctx context.Context, call core.LLMToolCall, sess *memorySession,
+	ctx context.Context, iter int, call core.LLMToolCall, msg *types.Message, sess *memorySession,
 ) (core.LLMToolResult, bool) {
 	// Only an agent that was actually handed these tools may claim their names. A
 	// flow that declared its own "remember" branch and never asked for user memory
@@ -830,45 +830,72 @@ func (a *aiAgent) runMemoryTool(
 	}
 	switch call.Name {
 	case rememberToolName:
-		return sess.remember(ctx, call, args.Name, args.Value), true
+		if _, err := sess.keep(ctx, msg, iter, memorySourceTool, args.Name, args.Value); err != nil {
+			return errorResult(call, err.Error()), true
+		}
+		return core.LLMToolResult{ToolCallID: call.ID, Tool: call.Name, Content: "Remembered " + args.Name + "."}, true
 	case forgetToolName:
-		return sess.forget(ctx, call, args.Name), true
+		if err := sess.drop(ctx, msg, iter, memorySourceTool, args.Name); err != nil {
+			return errorResult(call, err.Error()), true
+		}
+		return core.LLMToolResult{ToolCallID: call.ID, Tool: call.Name, Content: "Forgot " + args.Name + "."}, true
 	default:
 		return sess.searchMemory(ctx, call, args.Query), true
 	}
 }
 
-// remember stores or replaces one curated memory.
+// Who made a change to a person's memory, as the memory event reports it.
+const (
+	memorySourceTool       = "tool"
+	memorySourceClassifier = "classifier"
+)
+
+// What a change did, as the memory event reports it.
+const (
+	memoryRemembered = "remembered"
+	memoryUpdated    = "updated"
+	memoryForgotten  = "forgotten"
+)
+
+// keep stores or replaces one curated memory and reports it. It is the one write
+// path both authors share, so the store sees one shape and the events path sees
+// every change exactly once.
 //
 // It writes at version 0 and, on the conflict that means "this name already
-// exists", re-reads and writes over it. That is the shape the model expects:
+// exists", re-reads and writes over it. That is the shape both authors expect:
 // telling an agent something it already believes should correct the belief, not
-// fail.
-func (s *memorySession) remember(
-	ctx context.Context, call core.LLMToolCall, name, value string,
-) core.LLMToolResult {
+// fail. The error is worded for the model, which is one of the two readers.
+func (s *memorySession) keep(
+	ctx context.Context, msg *types.Message, iter int, source, name, value string,
+) (string, error) {
 	name, value = strings.TrimSpace(name), strings.TrimSpace(value)
 	if name == "" || value == "" {
-		return errorResult(call, "name and value are both required")
+		return "", errors.New("name and value are both required")
 	}
 	if s.ref.UserID == "" {
-		return errorResult(call, "there is no identified person to remember this about")
+		return "", errors.New("there is no identified person to remember this about")
 	}
+	action := memoryRemembered
 	_, err := s.store.PutMemory(s.with(ctx), s.ref, name, value, 0)
 	if errors.Is(err, core.ErrVersionConflict) {
+		action = memoryUpdated
 		existing, findErr := s.findMemory(ctx, name)
 		if findErr != nil {
-			return errorResult(call, findErr.Error())
+			return "", findErr
 		}
 		_, err = s.store.PutMemory(s.with(ctx), s.ref, name, value, existing)
 	}
 	if err != nil {
 		slog.Warn("ai-agent could not store a user memory",
 			"block", s.agent.name, "name", name, "error", err)
-		return errorResult(call, "could not store that memory")
+		return "", errors.New("could not store that memory")
 	}
-	slog.Info("ai-agent remembered", "block", s.agent.name, "agent", s.ref.AgentID, "name", name)
-	return core.LLMToolResult{ToolCallID: call.ID, Tool: call.Name, Content: "Remembered " + name + "."}
+	slog.Info("ai-agent remembered", "block", s.agent.name, "agent", s.ref.AgentID,
+		"name", name, "source", source)
+	s.agent.report(ctx, msg, iter, eventMemory, map[string]any{
+		"action": action, "name": name, "value": value, "source": source,
+	})
+	return action, nil
 }
 
 // findMemory returns the current version of a named memory.
@@ -885,21 +912,27 @@ func (s *memorySession) findMemory(ctx context.Context, name string) (int64, err
 	return 0, nil
 }
 
-// forget removes one curated memory. A name that was never stored is reported as
-// done rather than as an error: the end state the model asked for is the end
-// state it has.
-func (s *memorySession) forget(ctx context.Context, call core.LLMToolCall, name string) core.LLMToolResult {
+// drop removes one curated memory and reports it. A name that was never stored
+// is reported as done rather than as an error: the end state that was asked for is
+// the end state there is.
+func (s *memorySession) drop(
+	ctx context.Context, msg *types.Message, iter int, source, name string,
+) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errorResult(call, "name is required")
+		return errors.New("name is required")
 	}
 	if err := s.store.DeleteMemory(s.with(ctx), s.ref, name); err != nil {
 		slog.Warn("ai-agent could not forget a user memory",
 			"block", s.agent.name, "name", name, "error", err)
-		return errorResult(call, "could not forget that memory")
+		return errors.New("could not forget that memory")
 	}
-	slog.Info("ai-agent forgot", "block", s.agent.name, "agent", s.ref.AgentID, "name", name)
-	return core.LLMToolResult{ToolCallID: call.ID, Tool: call.Name, Content: "Forgot " + name + "."}
+	slog.Info("ai-agent forgot", "block", s.agent.name, "agent", s.ref.AgentID,
+		"name", name, "source", source)
+	s.agent.report(ctx, msg, iter, eventMemory, map[string]any{
+		"action": memoryForgotten, "name": name, "source": source,
+	})
+	return nil
 }
 
 // searchMemory looks through this agent's stored conversations and memories.
