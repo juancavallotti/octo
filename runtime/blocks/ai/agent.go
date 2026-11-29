@@ -605,8 +605,12 @@ type aiAgent struct {
 	// history is historyRecord or historyOff: whether completed turns reach the
 	// durable conversation record.
 	history string
-	// userMemory gives the model the remember/forget/search_memory tools.
-	userMemory bool
+	// userMemory is how facts about the person are kept: by the model through
+	// tools, by the classifier after each exchange, or both. Empty is off.
+	userMemory userMemoryMode
+	// classifierPrompt is the classifier's policy, the default or the author's.
+	// Empty when the classifier is not on.
+	classifierPrompt string
 	// memoryNamespace is the KV namespace this agent's transcripts live in: the
 	// persistent user namespace, or the volatile one when memoryVolatile is set.
 	memoryNamespace string
@@ -675,13 +679,23 @@ func validateAgentConfig(cfg agentSettings) error {
 	return validateAgentMemoryConfig(cfg)
 }
 
+// decodeAgentSettings reads an ai-agent's settings and rejects any that cannot
+// mean what they say.
+func decodeAgentSettings(raw types.Settings) (agentSettings, error) {
+	var cfg agentSettings
+	if err := rejectSwitchUserMemory(raw); err != nil {
+		return cfg, err
+	}
+	if err := raw.DecodeStrict(&cfg); err != nil {
+		return cfg, err
+	}
+	return cfg, validateAgentConfig(cfg)
+}
+
 //nolint:ireturn // a BlockFactory returns the MessageProcessor interface
 func newAIAgent(raw types.Settings, deps core.BlockDeps) (core.MessageProcessor, error) {
-	var cfg agentSettings
-	if err := raw.DecodeStrict(&cfg); err != nil {
-		return nil, err
-	}
-	if err := validateAgentConfig(cfg); err != nil {
+	cfg, err := decodeAgentSettings(raw)
+	if err != nil {
 		return nil, err
 	}
 	b, err := newBuilder(deps)
@@ -755,11 +769,11 @@ func agentToolSet(cfg agentSettings, tools []core.LLMTool) ([]agentSkill, []core
 	if len(skills) > 0 {
 		tools = append(tools, loadSkillTool(skills))
 	}
-	if cfg.UserMemory {
+	if mode := userMemoryMode(cfg.UserMemory); mode.on() {
 		if err := rejectMemoryToolCollision(tools); err != nil {
 			return nil, nil, err
 		}
-		tools = append(tools, userMemoryTools()...)
+		tools = append(tools, userMemoryTools(mode)...)
 	}
 	return skills, tools, nil
 }
@@ -1108,10 +1122,11 @@ func (a *aiAgent) Process(ctx context.Context, msg *types.Message) (*types.Messa
 	// runs — would arrive at its save with the clock already expired and store
 	// nothing, losing the conversation to a single warning line.
 	saveCtx := context.WithoutCancel(ctx)
+	defer sess.stopClassifier()
 
 	current := msg
 	for iter := 0; iter < a.maxIterations; iter++ {
-		messages = a.injectPending(runCtx, current, messages, iter, run)
+		messages = a.injectPending(runCtx, current, sess, messages, iter, run)
 		// The preamble is reserved rather than fitted: it rides in front of every
 		// request but is not part of the transcript, so the conversation has to fit
 		// what is left after it.
@@ -1231,6 +1246,9 @@ func (a *aiAgent) tryFinish(
 	}
 	slog.Info("ai-agent finished", "block", a.name, "iterations", iter+1)
 	out := foldResult(current, resp.Text)
+	// Before done: what was kept belongs to this answer, and a consumer that closes
+	// its progress display on done should not see memory arrive after it.
+	a.joinClassifications(saveCtx, out, sess, iter)
 	a.report(runCtx, out, iter, eventDone, map[string]any{fieldText: resp.Text})
 	sess.recordTurn(saveCtx, current, resp.Text, iter+1, "")
 	a.persistMemory(saveCtx, current, sess, messages, meter, a.memoryCompaction)
@@ -1366,7 +1384,7 @@ func (a *aiAgent) runTools(
 		res, denied, halted := a.gate(ctx, iter, call, *current, run)
 		stopped = stopped || halted
 		if !denied {
-			res, *current = a.runTool(ctx, call, *current, branchBase, sess)
+			res, *current = a.runTool(ctx, iter, call, *current, branchBase, sess)
 		}
 		results = append(results, res)
 		stopped = a.report(ctx, *current, iter, eventToolResult, resultFields(call, res)) || stopped
@@ -1415,7 +1433,7 @@ func (a *aiAgent) runToolsParallel(
 		return results, stopped
 	}
 
-	for outcome := range a.drainToolQueue(ctx, calls, current, branchBase, sess, queue) {
+	for outcome := range a.drainToolQueue(ctx, iter, calls, current, branchBase, sess, queue) {
 		results[outcome.index] = outcome.result
 		stopped = stopped || outcome.stopped
 		stopped = a.report(
@@ -1461,7 +1479,7 @@ func (a *aiAgent) queueTools(
 // block sharing it — including a fork inside one of these very branches, which
 // would then be waiting for a worker its own caller is holding.
 func (a *aiAgent) drainToolQueue(
-	ctx context.Context, calls []core.LLMToolCall, current **types.Message, branchBase string,
+	ctx context.Context, iter int, calls []core.LLMToolCall, current **types.Message, branchBase string,
 	sess *memorySession, queue chan int,
 ) <-chan toolOutcome {
 	done := make(chan toolOutcome, len(queue))
@@ -1482,7 +1500,7 @@ func (a *aiAgent) drainToolQueue(
 				// that scatters (fork included), and not something an agent gets to
 				// redefine for everybody by walking every variable on every turn.
 				branchMsg := (*current).Clone()
-				res, out := a.runTool(ctx, calls[i], branchMsg, branchBase, sess)
+				res, out := a.runTool(ctx, iter, calls[i], branchMsg, branchBase, sess)
 				// The flag is read off the clone as well as the result: RequestStop
 				// writes it into the message it was called on, so a branch that stops
 				// and then fails carries it on the clone while returning nothing.
@@ -1569,6 +1587,8 @@ func (a *aiAgent) initConversation(
 	messages = append(messages, core.LLMMessage{
 		Role: core.LLMRoleUser, Text: opening, Attachments: files,
 	})
+	// Classified from the moment it arrives, alongside the turns that answer it.
+	a.startClassifier(ctx, msg, sess, stored.Messages)
 
 	// The stored size was measured by the run that saved it, so seeding from it
 	// gives the first turn back a rate learned from real tokens. It is a rate, not
@@ -1762,7 +1782,7 @@ func (a *aiAgent) persistMemory(
 // aborting the agent. It returns the (possibly updated) current message so shared
 // state carries forward.
 func (a *aiAgent) runTool(
-	ctx context.Context, call core.LLMToolCall, current *types.Message, branchBase string,
+	ctx context.Context, iter int, call core.LLMToolCall, current *types.Message, branchBase string,
 	sess *memorySession,
 ) (core.LLMToolResult, *types.Message) {
 	// The tool name goes in the message, not only in an attribute: the log viewer
@@ -1776,7 +1796,7 @@ func (a *aiAgent) runTool(
 	// flow that asks for it.
 	slog.Debug("ai-agent tool input", "block", a.name, "tool", call.Name, "input", truncForLog(string(call.Input)))
 	started := time.Now()
-	res, out := a.dispatchTool(ctx, call, current, branchBase, sess)
+	res, out := a.dispatchTool(ctx, iter, call, current, branchBase, sess)
 	// The closing line is what makes a run readable after the fact: without it a
 	// tool that took forty seconds, one that errored and one that returned at once
 	// all look identical, because only the call was ever logged.
@@ -1788,7 +1808,7 @@ func (a *aiAgent) runTool(
 // dispatchTool routes one tool call to whatever handles it — a built-in, or the
 // flow branch of that name — and is the body runTool times and logs around.
 func (a *aiAgent) dispatchTool(
-	ctx context.Context, call core.LLMToolCall, current *types.Message, branchBase string,
+	ctx context.Context, iter int, call core.LLMToolCall, current *types.Message, branchBase string,
 	sess *memorySession,
 ) (core.LLMToolResult, *types.Message) {
 	if call.Name == skillLoadToolName {
@@ -1797,7 +1817,7 @@ func (a *aiAgent) dispatchTool(
 	// The built-in memory tools, before the branch lookup, exactly as load_skill is:
 	// they are the agent's own, not something the flow wired, so a branch of the same
 	// name never gets to shadow them. The builder rejects that collision anyway.
-	if res, handled := a.runMemoryTool(ctx, call, sess); handled {
+	if res, handled := a.runMemoryTool(ctx, iter, call, current, sess); handled {
 		return res, current
 	}
 	flow, ok := a.branches[call.Name]

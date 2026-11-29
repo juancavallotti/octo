@@ -172,7 +172,7 @@ Read this before you change him. The whole file is in the editor.
 | Piece | What it does |
 | --- | --- |
 | `chat` flow | An HTTP source on `/chat` with [server-sent events](/reference/connectors/http) enabled, so answers stream a token at a time |
-| `ai-agent` block | The coordinator: streaming, `agentId: dr-octo`, memory keyed to the signed-in user and the conversation, a 500k-token window and summarising compaction, and `userMemory` on. `stopWhen` reads the `X-Agent-Stop` header, which is how the panel's Stop reaches a run [it is not connected to](/ai/agent-signals). Two more `ai-agent` blocks sit in its tool slots, see [the two specialists](#the-two-specialists) |
+| `ai-agent` block | The coordinator: streaming, `agentId: dr-octo`, memory keyed to the signed-in user and the conversation, a 500k-token window and summarising compaction, and `userMemory: tools`. `stopWhen` reads the `X-Agent-Stop` header, which is how the panel's Stop reaches a run [it is not connected to](/ai/agent-signals). Two more `ai-agent` blocks sit in its tool slots, see [the two specialists](#the-two-specialists) |
 | `nameThread` slot | On the coordinator: on the opening exchange only, asks `llm-fast` for a name for the conversation. The engine writes it, see [Naming a conversation](/reference/blocks/ai#naming-a-conversation). The record itself is the runtime's |
 | `octo_read` | Reads the orchestrator's [API](/platform/api-reference) with `allowMethods: [GET]`, so the coordinator can answer a question but not change anything |
 | `integration_builder` | The first specialist (see [below](#the-two-specialists)): writes a definition and proves it |
@@ -221,7 +221,7 @@ Two things to know before turning the third act on. Enabling tracing is a rollou
 
 ### What he remembers
 
-He uses the runtime's [agent memory](/ai/agent-memory) with `agentId: dr-octo` and `userMemory` on, so none of this is written in his definition. Three things are stored:
+He uses the runtime's [agent memory](/ai/agent-memory) with `agentId: dr-octo` and `userMemory: tools`, so none of this is written in his definition. Three things are stored:
 
 | | What it is |
 | --- | --- |

@@ -135,10 +135,18 @@ type agentSettings struct {
 	// holds — an encryption key, a tenant — reaches the store without the runtime
 	// keeping a copy of it anywhere. Requires an agent ID.
 	ForwardContext string `json:"forwardContext" octo:"label=Forward context,type=cel"`
-	// Give the agent remember/forget/search_memory tools so it can keep curated
-	// facts about the person it is talking to and carry them into later
-	// conversations. Requires an agent ID and a user ID.
-	UserMemory bool `json:"userMemory" octo:"label=User memory"`
+	// Keep curated facts about the person the agent is talking to and carry them
+	// into later conversations. tools hands the model remember/forget/search_memory
+	// and lets it decide; classifier reads each message the person sends and
+	// decides for it, leaving the model only search_memory; both does the two. Left
+	// out, there is no user memory. Requires an agent ID and a user ID.
+	//nolint:lll // the enum tag is inherently longer than 120 cols
+	UserMemory string `json:"userMemory" octo:"label=User memory,type=enum,enum=tools|classifier|both"`
+	// The classifier's policy: what is worth remembering about a person and what is
+	// not. Replaces the built-in policy; the message, the facts already kept and
+	// the shape of the answer are always supplied by the block. Requires userMemory
+	// classifier or both.
+	MemoryClassifierPrompt string `json:"memoryClassifierPrompt" octo:"label=Memory classifier prompt"`
 	// Boolean CEL condition that ends the run already working on this message's
 	// conversation instead of starting one — a header, a body field, whatever the
 	// caller uses to say stop. Requires a memory thread ID, since that is what

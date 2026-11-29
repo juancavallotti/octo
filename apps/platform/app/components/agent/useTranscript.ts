@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import type { AgentEvent } from "./frames";
+import { finishMemory } from "./memory";
 import { acknowledge, answerOf, reduce, settle, takeIn, type Turn } from "./turns";
 
 /**
@@ -92,7 +93,11 @@ export function useTranscript(): Transcript {
   const endTurn = useCallback((turnId: string, settleWaiting: boolean) => {
     setTurns((current) => {
       const ended = current.map((turn) =>
-        turn.id === turnId ? { ...turn, streaming: false } : turn,
+        // A stream that closes between memory_start and memory_end leaves nothing
+        // in flight that the panel can still wait on.
+        turn.id === turnId
+          ? { ...turn, streaming: false, segments: finishMemory(turn.segments) }
+          : turn,
       );
       return settleWaiting ? settle(ended) : ended;
     });

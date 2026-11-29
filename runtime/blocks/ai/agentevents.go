@@ -50,6 +50,11 @@ const (
 	// only learns titles from a listing shows the conversation it is in the middle
 	// of as nameless until someone reloads it.
 	eventThreadTitle = "thread_title"
+	// eventMemory is a fact about the person kept, corrected or dropped. It is
+	// reported after the store accepted the write, whichever author made it — the
+	// model through its tools or the classifier — so a panel showing "remembered"
+	// never shows something that was not.
+	eventMemory = "memory"
 	// eventGuardrail is the agent giving up and taking the guardrail.
 	eventGuardrail = "guardrail"
 	// eventDone is the agent finishing with an answer.
@@ -65,6 +70,8 @@ const (
 	fieldText       = "text"
 	fieldTool       = "tool"
 	fieldToolCallID = "toolCallId"
+	// fieldName is what a memory event names the fact by.
+	fieldName = "name"
 	// fieldInput is the arguments the model asked a tool to run with, decoded. It
 	// rides on the call and on the authorization that holds the call, which is the
 	// whole point of the second one: a person is being shown the arguments.
@@ -77,7 +84,8 @@ var agentEventKinds = map[string]bool{
 	eventCustom: true, eventToolCall: true, eventToolResult: true,
 	eventToolAuthorization: true, eventTurnEnd: true,
 	eventCompactionStart: true, eventCompactionEnd: true, eventSignal: true,
-	eventThreadTitle: true, eventGuardrail: true, eventDone: true, eventError: true,
+	eventThreadTitle: true, eventMemory: true, eventMemoryStart: true, eventMemoryEnd: true,
+	eventGuardrail: true, eventDone: true, eventError: true,
 }
 
 // deltaKinds maps the provider's canonical stream vocabulary onto agent event

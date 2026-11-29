@@ -236,6 +236,33 @@ describe("parseNavigateEvent", () => {
     });
   });
 
+  it("reads the memory frames, and refuses a change it cannot name", () => {
+    expect(
+      parseAgentEvent(
+        JSON.stringify({ type: "memory", iteration: 2, action: "updated", name: "city", value: "Lives in Porto.", source: "classifier" }),
+      ),
+    ).toEqual({ type: "memory", iteration: 2, action: "updated", name: "city", value: "Lives in Porto.", source: "classifier" });
+    expect(parseAgentEvent(JSON.stringify({ type: "memory", action: "forgotten", name: "pet", source: "tool" }))).toEqual({
+      type: "memory",
+      iteration: undefined,
+      action: "forgotten",
+      name: "pet",
+      value: undefined,
+      source: "tool",
+    });
+    expect(parseAgentEvent(JSON.stringify({ type: "memory", action: "remembered", name: " " }))).toBeNull();
+    expect(parseAgentEvent(JSON.stringify({ type: "memory", action: "guessed", name: "x" }))).toBeNull();
+    expect(parseAgentEvent(JSON.stringify({ type: "memory_start", iteration: 1 }))).toEqual({
+      type: "memory_start",
+      iteration: 1,
+    });
+    expect(parseAgentEvent(JSON.stringify({ type: "memory_end", count: 2 }))).toEqual({
+      type: "memory_end",
+      iteration: undefined,
+      count: 2,
+    });
+  });
+
   it("reads a signal, and refuses one that does not say what it is", () => {
     expect(
       parseAgentEvent(JSON.stringify({ type: "signal", signal: "context", text: "focus on pricing" })),

@@ -193,6 +193,14 @@ alone — the result arrives later as a signed webhook, which
   contextMaxTokens: 8000           # the whole prompt's budget. memoryMaxTokens is the
                                    # name this replaced and is REJECTED at build time.
   memoryCompaction: summarize      # or prune
+  agentId: support                 # opts into first-class memory; never derived
+  userId: vars.userId              # CEL — who the facts are about
+  userMemory: classifier           # tools (the model calls remember/forget), classifier
+                                   # (a model call per message the person sends decides what to
+                                   # keep; the model keeps only search_memory) or both.
+                                   # Omit for no user memory.
+  # optional, classifier/both only: the keep/skip policy. Omit for the built-in one.
+  memoryClassifierPrompt: Keep only diet, allergies and household size.
   events:                    # slot: a sub-flow run once per agent event
     process:
       - type: sse-event

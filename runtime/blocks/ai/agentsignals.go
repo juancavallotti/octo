@@ -442,9 +442,12 @@ func (a *agentRun) close() {
 // has to follow immediately after the assistant turn that asked for it, so
 // nothing may be slipped between them.
 func (a *aiAgent) injectPending(
-	ctx context.Context, msg *types.Message, messages []core.LLMMessage, iter int, run *agentRun,
+	ctx context.Context, msg *types.Message, sess *memorySession, messages []core.LLMMessage,
+	iter int, run *agentRun,
 ) []core.LLMMessage {
 	for _, text := range run.take() {
+		// Something the person said, so it is classified like the opening was.
+		a.forkClassification(msg, sess, messages, text)
 		messages = append(messages, core.LLMMessage{Role: core.LLMRoleUser, Text: text})
 		slog.Info("ai-agent took a message handed to it mid-run", "block", a.name)
 		a.report(ctx, msg, iter, eventSignal, map[string]any{fieldSignal: signalContext, fieldText: text})

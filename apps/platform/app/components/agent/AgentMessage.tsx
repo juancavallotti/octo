@@ -7,6 +7,7 @@ import type { Segment, Turn } from "./turns";
 import ThinkingSegment from "./ThinkingSegment";
 import ToolsSegment from "./ToolsSegment";
 import CompactionNotice from "./CompactionNotice";
+import MemoryNotice from "./MemoryNotice";
 import SignalNotice from "./SignalNotice";
 import UserMessage from "./UserMessage";
 
@@ -137,6 +138,9 @@ function SegmentView({
 
     case "compaction":
       return <CompactionNotice done={segment.done} dropped={segment.dropped} />;
+
+    case "memory":
+      return <MemoryNotice changes={segment.changes} done={segment.done} />;
 
     case "signal":
       return <SignalNotice signal={segment.signal} text={segment.text} />;

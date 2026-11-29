@@ -10,9 +10,9 @@
 //     never compacted, and it is what a person reads when they open a past
 //     conversation. Keeping it apart from working memory is the whole point:
 //     making room for the model must not destroy the record.
-//   - User memory is curated. An agent writes it deliberately, through a tool,
-//     when something about a person is worth keeping past the conversation it
-//     was learned in. It is not a transcript dump.
+//   - User memory is curated. Each fact is written deliberately, by name, when
+//     something about a person is worth keeping past the conversation it was
+//     learned in. It is not a transcript dump.
 //
 // All three are addressed by a MemoryRef: an agent, a conversation thread, and
 // (for user memory) a person.

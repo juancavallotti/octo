@@ -393,14 +393,24 @@ func TestAgentStoreConfigRequiresAgentID(t *testing.T) {
 		cfg  func(*types.BlockConfig)
 	}{
 		{"history without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["history"] = historyRecord }},
-		{"userMemory without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["userMemory"] = true }},
+		{"userMemory without agentId", "agentId", func(c *types.BlockConfig) { c.Settings["userMemory"] = "tools" }},
 		{"agentId without a thread", "memoryThreadId", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
 			c.Settings["memoryThreadId"] = ""
 		}},
 		{"userMemory without a userId", "userId", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
-			c.Settings["userMemory"] = true
+			c.Settings["userMemory"] = "tools"
+		}},
+		{"userMemory as an unknown mode", "userMemory", func(c *types.BlockConfig) {
+			c.Settings["agentId"] = "support"
+			c.Settings["userMemory"] = "sometimes"
+		}},
+		{"classifier prompt without the classifier", "memoryClassifierPrompt", func(c *types.BlockConfig) {
+			c.Settings["agentId"] = "support"
+			c.Settings["userId"] = `"alice"`
+			c.Settings["userMemory"] = "tools"
+			c.Settings["memoryClassifierPrompt"] = "Keep only food preferences."
 		}},
 		{"unknown history mode", "history", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
@@ -428,7 +438,7 @@ func TestAgentStoreConfigRequiresAgentID(t *testing.T) {
 func TestAgentUserMemoryRoundTrip(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -469,7 +479,7 @@ func TestAgentUserMemoryRoundTrip(t *testing.T) {
 func TestAgentUserMemoryStaysOutOfTheTranscript(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -496,7 +506,7 @@ func TestAgentUserMemoryStaysOutOfTheTranscript(t *testing.T) {
 func TestAgentUserMemoryForget(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -524,7 +534,7 @@ func TestAgentUserMemoryForget(t *testing.T) {
 func TestAgentUserMemoryRememberReplaces(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	var seen []any
 	conn := &scriptedLLM{responses: []*core.LLMResponse{
@@ -552,7 +562,7 @@ func TestAgentUserMemoryRememberReplaces(t *testing.T) {
 func TestAgentMemoryToolNameCollision(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 	cfg.Settings["tools"] = []map[string]any{toolBranch(rememberToolName, "shadows the built-in", nil)}
 
 	var seen []any
@@ -628,7 +638,7 @@ func TestAgentMemoryToolNamesAreNotClaimedWhenOff(t *testing.T) {
 func TestAgentMemoryPreambleIsBounded(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	ctx, mem, _ := withFakeMemory(context.Background())
 	ref := core.MemoryRef{AgentID: "support", UserID: "alice"}
@@ -717,7 +727,7 @@ func TestAgentStoreDoesNotOverwriteWhatItCouldNotRead(t *testing.T) {
 func TestAgentMemoryPreambleClipsOneOversizedMemory(t *testing.T) {
 	cfg := storeAgentConfig("support")
 	cfg.Settings["userId"] = `"alice"`
-	cfg.Settings["userMemory"] = true
+	cfg.Settings["userMemory"] = "tools"
 
 	ctx, mem, _ := withFakeMemory(context.Background())
 	ref := core.MemoryRef{AgentID: "support", UserID: "alice"}
@@ -801,5 +811,53 @@ func TestAgentStoreNamesAnUnansweredConversation(t *testing.T) {
 	}
 	if got := mem.TitleOf("support", "thread-1"); got != "Refund, unanswered" {
 		t.Errorf("an unanswered conversation is still named, got %q", got)
+	}
+}
+
+// TestAgentMemoryToolsReportMemoryEvents pins the memory event on the tool path:
+// one per accepted write, saying what happened, to what, and who did it.
+func TestAgentMemoryToolsReportMemoryEvents(t *testing.T) {
+	cfg := storeAgentConfig("support")
+	cfg.Settings["userId"] = `"alice"`
+	cfg.Settings["userMemory"] = "tools"
+	path := eventsPath(nil)
+	cfg.Settings["events"] = &path
+	cfg.Settings["emit"] = []string{eventMemory}
+
+	var seen []any
+	var events []map[string]any
+	conn := &scriptedLLM{responses: []*core.LLMResponse{
+		toolCallResp(rememberToolName, `{"name":"lang","value":"Prefers Go."}`),
+		toolCallResp(rememberToolName, `{"name":"lang","value":"Prefers Rust now."}`),
+		toolCallResp(forgetToolName, `{"name":"lang"}`),
+		endTurnResp("done"),
+	}}
+	block := mustBuildAI(t, eventsRegistry(&seen, &events), depsLLM(conn), cfg)
+	ctx, _, _ := withFakeMemory(context.Background())
+	if _, err := block.Process(ctx, aiMessage(t)); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	want := []map[string]any{
+		{"type": eventMemory, "action": memoryRemembered, "name": "lang", "value": "Prefers Go.", "source": memorySourceTool, "iteration": 1},
+		{"type": eventMemory, "action": memoryUpdated, "name": "lang", "value": "Prefers Rust now.", "source": memorySourceTool, "iteration": 2},
+		{"type": eventMemory, "action": memoryForgotten, "name": "lang", "source": memorySourceTool, "iteration": 3},
+	}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("memory events =\n%v\nwant\n%v", events, want)
+	}
+}
+
+// TestAgentUserMemoryAsTheOldSwitch pins the migration diagnostic: a flow still
+// saying userMemory: true is told what to write instead, not that a bool is not
+// a string.
+func TestAgentUserMemoryAsTheOldSwitch(t *testing.T) {
+	cfg := storeAgentConfig("support")
+	cfg.Settings["userId"] = `"alice"`
+	cfg.Settings["userMemory"] = true
+	var seen []any
+	_, err := tryBuildBlock(agentRegistry(&seen), depsLLM(&scriptedLLM{}), cfg)
+	if err == nil || !strings.Contains(err.Error(), `"tools"`) {
+		t.Fatalf("want a build error naming the accepted values, got %v", err)
 	}
 }

@@ -3,7 +3,7 @@
  * in it.
  *
  * The shapes mirror the runtime's agent event vocabulary
- * (`runtime/core/internal/engine/agentevents.go`): the agent's `events` path sends
+ * (`runtime/blocks/ai/agentevents.go`): the agent's `events` path sends
  * each one straight to the caller's stream, so what the browser reads is the event
  * body with its `type` intact. Two frames do not come from there: `navigate`, which
  * the agent's own tool emits, and the route's closing `answer`.
@@ -130,6 +130,33 @@ export interface CompactionEndEvent extends FrameCommon {
 }
 
 /**
+ * A fact about the person kept, corrected or dropped — by the agent's own tools
+ * or by the classifier after the answer. Reported only once the store took it.
+ */
+export interface MemoryEvent extends FrameCommon {
+  type: "memory";
+  action: "remembered" | "updated" | "forgotten";
+  name: string;
+  /** Absent on `forgotten`. */
+  value?: string;
+  source?: "tool" | "classifier";
+}
+
+/**
+ * The classifier reading the finished exchange. Bracketed like compaction: it is
+ * a model call the run waits for before it reports done.
+ */
+export interface MemoryStartEvent extends FrameCommon {
+  type: "memory_start";
+}
+
+export interface MemoryEndEvent extends FrameCommon {
+  type: "memory_end";
+  /** How many changes it made. */
+  count?: number;
+}
+
+/**
  * Something posted to the run from outside it: a message handed over while it was
  * answering, or one it accepted and never got a turn to answer.
  *
@@ -165,6 +192,9 @@ export type AgentEvent =
   | TurnEndEvent
   | CompactionStartEvent
   | CompactionEndEvent
+  | MemoryEvent
+  | MemoryStartEvent
+  | MemoryEndEvent
   | SignalEvent
   | ThreadTitleEvent
   | DoneEvent
