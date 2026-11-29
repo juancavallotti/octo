@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -182,5 +183,21 @@ func TestMemoryToolsModeDoesNotClassify(t *testing.T) {
 		if e["type"] == eventMemoryStart {
 			t.Error("tools mode must not run the classifier")
 		}
+	}
+}
+
+// TestMemoryClassifierInputIsBounded pins that a long memory costs the classifier
+// what it costs the preamble and no more.
+func TestMemoryClassifierInputIsBounded(t *testing.T) {
+	known := make([]core.UserMemory, preambleMaxMemories+20)
+	for i := range known {
+		known[i] = core.UserMemory{Name: fmt.Sprintf("fact-%03d", i), Value: strings.Repeat("x", 400)}
+	}
+	input := classifierInput(known, nil, "hello", "hi")
+	if len(input) > preambleMaxChars+1024 {
+		t.Errorf("classifier input is %d bytes, want it within the preamble budget", len(input))
+	}
+	if !strings.Contains(input, "more are kept and not shown") {
+		t.Error("the classifier should be told that some kept facts were left out")
 	}
 }

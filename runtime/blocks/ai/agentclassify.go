@@ -194,8 +194,11 @@ func classifierInput(known []core.UserMemory, messages []core.LLMMessage, openin
 	if len(known) == 0 {
 		b.WriteString("(none)\n")
 	}
-	for _, m := range known {
-		fmt.Fprintf(&b, "- %s: %s\n", m.Name, m.Value)
+	// Bounded exactly as the preamble is, so the classifier reconciles against the
+	// facts the agent itself is shown and a person with a long memory cannot push
+	// every later classification past the model's window.
+	if shown := writeMemoryList(&b, known); shown < len(known) {
+		fmt.Fprintf(&b, "(%d more are kept and not shown.)\n", len(known)-shown)
 	}
 	earlier := textTurns(messages[:start])
 	if len(earlier) > classifierContextTurns {

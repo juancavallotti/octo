@@ -586,22 +586,7 @@ func (s *memorySession) memoryPreamble(ctx context.Context) []core.LLMMessage {
 	}
 	var b strings.Builder
 	b.WriteString("What you have previously chosen to remember about this person:\n")
-	shown := 0
-	for _, m := range memories {
-		// Checked before the write and enforced during it. A single memory can be
-		// longer than the whole budget — nothing bounds what an agent chooses to
-		// remember — so a loop that only checked the running total would blow past the
-		// cap by the size of one entry, which is exactly the entry most worth capping.
-		if shown >= preambleMaxMemories || b.Len() >= preambleMaxChars {
-			break
-		}
-		b.WriteString("- ")
-		b.WriteString(m.Name)
-		b.WriteString(": ")
-		b.WriteString(clipRunes(m.Value, preambleMaxChars-b.Len()))
-		b.WriteString("\n")
-		shown++
-	}
+	shown := writeMemoryList(&b, memories)
 	if shown < len(memories) {
 		// Said rather than silently dropped: the model is about to answer as if this
 		// were everything it knows, and it has a tool for reaching the rest.
@@ -610,6 +595,31 @@ func (s *memorySession) memoryPreamble(ctx context.Context) []core.LLMMessage {
 	}
 	b.WriteString("\nUse it when it is relevant. Do not repeat it back unprompted.")
 	return []core.LLMMessage{{Role: core.LLMRoleUser, Text: b.String()}}
+}
+
+// writeMemoryList writes memories as "- name: value" lines within the preamble's
+// bounds and returns how many it wrote. It is the one bound on how much of a
+// person's memory goes into a request, whichever request it is.
+//
+// The budget is checked before each write and enforced during it. A single memory
+// can be longer than the whole budget — nothing bounds what is chosen to be kept —
+// so a loop that only checked the running total would blow past the cap by the
+// size of one entry, which is exactly the entry most worth capping.
+func writeMemoryList(b *strings.Builder, memories []core.UserMemory) int {
+	start, shown := b.Len(), 0
+	for _, m := range memories {
+		used := b.Len() - start
+		if shown >= preambleMaxMemories || used >= preambleMaxChars {
+			break
+		}
+		b.WriteString("- ")
+		b.WriteString(m.Name)
+		b.WriteString(": ")
+		b.WriteString(clipRunes(m.Value, preambleMaxChars-(b.Len()-start)))
+		b.WriteString("\n")
+		shown++
+	}
+	return shown
 }
 
 // titleFor mints a conversation's label from its first turn: the first line,
