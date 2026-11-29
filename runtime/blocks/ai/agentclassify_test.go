@@ -2,10 +2,13 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/juancavallotti/octo/runtime/core"
 	"github.com/juancavallotti/octo/runtime/types"
@@ -26,16 +29,40 @@ func classifierAgentConfig(mode string, path *types.FlowConfig) types.BlockConfi
 	return cfg
 }
 
+// classifyingLLM answers the agent's turns and the classifier's calls from two
+// scripts. The classifier now runs alongside the agent, so one script consumed in
+// call order would hand each side the other's answers depending on who asked
+// first.
+type classifyingLLM struct {
+	mu         sync.Mutex
+	agent      scriptedLLM
+	classifier scriptedLLM
+}
+
+func (c *classifyingLLM) Start(context.Context, types.ConnectorConfig) error { return nil }
+func (c *classifyingLLM) Stop(context.Context) error                         { return nil }
+func (c *classifyingLLM) Complete(ctx context.Context, req core.LLMRequest) (*core.LLMResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if req.ToolChoice.Name == recordMemoriesToolName {
+		return c.classifier.Complete(ctx, req)
+	}
+	return c.agent.Complete(ctx, req)
+}
+
 // runClassifierAgent runs cfg once over a scripted model against a fresh store
 // seeded with known, and returns what the model was sent, what is stored after,
 // and what the events path saw.
 func runClassifierAgent(
-	t *testing.T, cfg types.BlockConfig, known map[string]string, resps ...*core.LLMResponse,
-) (*scriptedLLM, []core.UserMemory, []map[string]any) {
+	t *testing.T, cfg types.BlockConfig, known map[string]string, agent, classifier []*core.LLMResponse,
+) (*classifyingLLM, []core.UserMemory, []map[string]any) {
 	t.Helper()
 	var seen []any
 	var events []map[string]any
-	conn := &scriptedLLM{responses: resps}
+	conn := &classifyingLLM{
+		agent:      scriptedLLM{responses: agent},
+		classifier: scriptedLLM{responses: classifier},
+	}
 	block := mustBuildAI(t, eventsRegistry(&seen, &events), depsLLM(conn), cfg)
 	ctx, mem, _ := withFakeMemory(context.Background())
 	ref := core.MemoryRef{AgentID: "support", UserID: "alice"}
@@ -67,11 +94,11 @@ func TestMemoryClassifierAppliesOperations(t *testing.T) {
 	path := eventsPath(nil)
 	conn, stored, events := runClassifierAgent(t, classifierAgentConfig("classifier", &path),
 		map[string]string{"city": "Lives in Lisbon.", "pet": "Has a cat named Miso."},
-		endTurnResp("Noted."),
-		toolCallResp(recordMemoriesToolName, `{"operations":[`+
+		[]*core.LLMResponse{endTurnResp("Noted.")},
+		[]*core.LLMResponse{toolCallResp(recordMemoriesToolName, `{"operations":[`+
 			`{"op":"add","name":"diet","value":"Is vegetarian.","reason":"stated"},`+
 			`{"op":"update","name":"city","value":"Lives in Porto.","reason":"moved"},`+
-			`{"op":"delete","name":"pet","reason":"retracted"}]}`),
+			`{"op":"delete","name":"pet","reason":"retracted"}]}`)},
 	)
 
 	want := map[string]string{"city": "Lives in Porto.", "diet": "Is vegetarian."}
@@ -79,10 +106,11 @@ func TestMemoryClassifierAppliesOperations(t *testing.T) {
 		t.Fatalf("stored = %v, want %v", got, want)
 	}
 
-	if len(conn.calls) != 2 {
-		t.Fatalf("want the agent's turn and one classifier call, got %d calls", len(conn.calls))
+	if len(conn.agent.calls) != 1 || len(conn.classifier.calls) != 1 {
+		t.Fatalf("want one agent turn and one classifier call, got %d and %d",
+			len(conn.agent.calls), len(conn.classifier.calls))
 	}
-	classify := conn.calls[1]
+	classify := conn.classifier.calls[0]
 	if classify.System != defaultClassifierPrompt {
 		t.Error("with no prompt configured the classifier should run on the default policy")
 	}
@@ -90,7 +118,7 @@ func TestMemoryClassifierAppliesOperations(t *testing.T) {
 		t.Errorf("tool choice = %+v, want the record tool forced", classify.ToolChoice)
 	}
 	input := classify.Messages[0].Text
-	for _, part := range []string{"- city: Lives in Lisbon.", "Newest exchange:", "assistant: Noted."} {
+	for _, part := range []string{"- city: Lives in Lisbon.", "Newest message from the person:"} {
 		if !strings.Contains(input, part) {
 			t.Errorf("classifier input is missing %q:\n%s", part, input)
 		}
@@ -115,8 +143,8 @@ func TestMemoryClassifierAppliesOperations(t *testing.T) {
 func TestMemoryClassifierFailureKeepsTheAnswer(t *testing.T) {
 	path := eventsPath(nil)
 	_, stored, events := runClassifierAgent(t, classifierAgentConfig("classifier", &path), nil,
-		endTurnResp("Noted."),
-		endTurnResp("I would rather chat than call a tool."),
+		[]*core.LLMResponse{endTurnResp("Noted.")},
+		[]*core.LLMResponse{endTurnResp("I would rather chat than call a tool.")},
 	)
 	if len(stored) != 0 {
 		t.Errorf("nothing should be kept from a failed classification, got %v", stored)
@@ -135,10 +163,10 @@ func TestMemoryClassifierCustomPrompt(t *testing.T) {
 	cfg := classifierAgentConfig("both", &path)
 	cfg.Settings["memoryClassifierPrompt"] = "Keep only food preferences."
 	conn, _, _ := runClassifierAgent(t, cfg, nil,
-		endTurnResp("Noted."),
-		toolCallResp(recordMemoriesToolName, `{"operations":[]}`),
+		[]*core.LLMResponse{endTurnResp("Noted.")},
+		[]*core.LLMResponse{toolCallResp(recordMemoriesToolName, `{"operations":[]}`)},
 	)
-	if got := conn.calls[1].System; got != "Keep only food preferences." {
+	if got := conn.classifier.calls[0].System; got != "Keep only food preferences." {
 		t.Errorf("classifier system prompt = %q, want the configured policy", got)
 	}
 }
@@ -155,11 +183,11 @@ func TestMemoryClassifierModeHandsOnlySearch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			path := eventsPath(nil)
 			conn, _, _ := runClassifierAgent(t, classifierAgentConfig(mode, &path), nil,
-				endTurnResp("Noted."),
-				toolCallResp(recordMemoriesToolName, `{"operations":[]}`),
+				[]*core.LLMResponse{endTurnResp("Noted.")},
+				[]*core.LLMResponse{toolCallResp(recordMemoriesToolName, `{"operations":[]}`)},
 			)
 			var got []string
-			for _, tool := range conn.calls[0].Tools {
+			for _, tool := range conn.agent.calls[0].Tools {
 				switch tool.Name {
 				case rememberToolName, forgetToolName, searchMemoryToolName:
 					got = append(got, tool.Name)
@@ -175,9 +203,10 @@ func TestMemoryClassifierModeHandsOnlySearch(t *testing.T) {
 // TestMemoryToolsModeDoesNotClassify pins that tools alone makes no extra call.
 func TestMemoryToolsModeDoesNotClassify(t *testing.T) {
 	path := eventsPath(nil)
-	conn, _, events := runClassifierAgent(t, classifierAgentConfig("tools", &path), nil, endTurnResp("Noted."))
-	if len(conn.calls) != 1 {
-		t.Errorf("want only the agent's turn, got %d calls", len(conn.calls))
+	conn, _, events := runClassifierAgent(t, classifierAgentConfig("tools", &path), nil,
+		[]*core.LLMResponse{endTurnResp("Noted.")}, nil)
+	if len(conn.classifier.calls) != 0 {
+		t.Errorf("want no classifier call, got %d", len(conn.classifier.calls))
 	}
 	for _, e := range events {
 		if e["type"] == eventMemoryStart {
@@ -193,11 +222,116 @@ func TestMemoryClassifierInputIsBounded(t *testing.T) {
 	for i := range known {
 		known[i] = core.UserMemory{Name: fmt.Sprintf("fact-%03d", i), Value: strings.Repeat("x", 400)}
 	}
-	input := classifierInput(known, nil, "hello", "hi")
+	input := classifierInput(known, nil, "hello")
 	if len(input) > preambleMaxChars+1024 {
 		t.Errorf("classifier input is %d bytes, want it within the preamble budget", len(input))
 	}
 	if !strings.Contains(input, "more are kept and not shown") {
 		t.Error("the classifier should be told that some kept facts were left out")
+	}
+}
+
+// overlappingLLM holds the agent's first turn until the classifier has been
+// called, so the run only finishes if classification started while the agent was
+// still working rather than after it.
+type overlappingLLM struct {
+	classifyingLLM
+	classified chan struct{}
+	once       sync.Once
+}
+
+func (o *overlappingLLM) Complete(ctx context.Context, req core.LLMRequest) (*core.LLMResponse, error) {
+	if req.ToolChoice.Name == recordMemoriesToolName {
+		o.once.Do(func() { close(o.classified) })
+		return o.classifyingLLM.Complete(ctx, req)
+	}
+	select {
+	case <-o.classified:
+	case <-time.After(5 * time.Second):
+		return nil, errors.New("the classifier never started while the agent was working")
+	}
+	return o.classifyingLLM.Complete(ctx, req)
+}
+
+func TestMemoryClassifierRunsAlongsideTheAgent(t *testing.T) {
+	path := eventsPath(nil)
+	var seen []any
+	var events []map[string]any
+	conn := &overlappingLLM{classified: make(chan struct{})}
+	conn.agent.responses = []*core.LLMResponse{endTurnResp("Noted.")}
+	conn.classifier.responses = []*core.LLMResponse{toolCallResp(recordMemoriesToolName,
+		`{"operations":[{"op":"add","name":"diet","value":"Is vegetarian."}]}`)}
+	block := mustBuildAI(t, eventsRegistry(&seen, &events), depsLLM(conn), classifierAgentConfig("classifier", &path))
+	ctx, mem, _ := withFakeMemory(context.Background())
+	if _, err := block.Process(ctx, aiMessage(t)); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	stored, _ := mem.Memories(ctx, core.MemoryRef{AgentID: "support", UserID: "alice"})
+	if len(stored) != 1 {
+		t.Fatalf("want the overlapped classification applied, got %v", stored)
+	}
+}
+
+// TestMemoryClassifierClassifiesAFollowUp pins that a message handed to the run
+// in flight is classified on its own, and that both messages' decisions are
+// applied in the order the messages arrived.
+func TestMemoryClassifierClassifiesAFollowUp(t *testing.T) {
+	ctx, mem, _ := withFakeMemory(context.Background())
+	var seen []any
+	conn := &classifyingLLM{}
+	conn.agent.responses = []*core.LLMResponse{toolCallResp("lookup", `{"q":"x"}`), endTurnResp("done")}
+	conn.classifier.repeat = toolCallResp(recordMemoriesToolName,
+		`{"operations":[{"op":"add","name":"city","value":"Lives somewhere."}]}`)
+
+	cfg := steerableAgentConfig()
+	cfg.Settings["agentId"] = "support"
+	cfg.Settings["userId"] = `"alice"`
+	cfg.Settings["userMemory"] = "classifier"
+	var block core.MessageProcessor
+	once := false
+	reg := reentrantRegistry(&seen, func() {
+		if !once {
+			once = true
+			_, _ = block.Process(ctx, steerMessage(t, "I moved to Porto"))
+		}
+	})
+	block = mustBuildAI(t, reg, depsLLM(conn), cfg)
+	if _, err := block.Process(ctx, steerMessage(t, "I live in Lisbon")); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	if len(conn.classifier.calls) != 2 {
+		t.Fatalf("want the opening and the follow-up classified, got %d calls", len(conn.classifier.calls))
+	}
+	said := make([]string, 0, len(conn.classifier.calls))
+	for _, call := range conn.classifier.calls {
+		_, message, _ := strings.Cut(call.Messages[0].Text, "Newest message from the person:")
+		said = append(said, message)
+	}
+	joined := strings.Join(said, "|")
+	if !strings.Contains(joined, "I live in Lisbon") || !strings.Contains(joined, "I moved to Porto") {
+		t.Errorf("each message should be classified on its own, got %q", joined)
+	}
+	if stored, _ := mem.Memories(ctx, core.MemoryRef{AgentID: "support", UserID: "alice"}); len(stored) != 1 {
+		t.Errorf("want both decisions applied to one fact, got %v", stored)
+	}
+}
+
+// TestMemoryClassifierDiscardsAnUnansweredRun pins that a run that never answers
+// keeps nothing, even though its classification already came back.
+func TestMemoryClassifierDiscardsAnUnansweredRun(t *testing.T) {
+	path := eventsPath(nil)
+	var seen []any
+	var events []map[string]any
+	conn := &classifyingLLM{}
+	conn.agent.responses = []*core.LLMResponse{{StopReason: core.LLMStopRefusal}}
+	conn.classifier.responses = []*core.LLMResponse{toolCallResp(recordMemoriesToolName,
+		`{"operations":[{"op":"add","name":"diet","value":"Is vegetarian."}]}`)}
+	block := mustBuildAI(t, eventsRegistry(&seen, &events), depsLLM(conn), classifierAgentConfig("classifier", &path))
+	ctx, mem, _ := withFakeMemory(context.Background())
+	// A refusal with no guardrail is an error; what matters is what it kept.
+	_, _ = block.Process(ctx, aiMessage(t))
+	if stored, _ := mem.Memories(ctx, core.MemoryRef{AgentID: "support", UserID: "alice"}); len(stored) != 0 {
+		t.Errorf("a refused run should keep nothing, got %v", stored)
 	}
 }

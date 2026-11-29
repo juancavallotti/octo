@@ -137,13 +137,13 @@ type agentSettings struct {
 	ForwardContext string `json:"forwardContext" octo:"label=Forward context,type=cel"`
 	// Keep curated facts about the person the agent is talking to and carry them
 	// into later conversations. tools hands the model remember/forget/search_memory
-	// and lets it decide; classifier reads each finished exchange and decides for
-	// it, leaving the model only search_memory; both does the two. Left out, there
-	// is no user memory. Requires an agent ID and a user ID.
+	// and lets it decide; classifier reads each message the person sends and
+	// decides for it, leaving the model only search_memory; both does the two. Left
+	// out, there is no user memory. Requires an agent ID and a user ID.
 	//nolint:lll // the enum tag is inherently longer than 120 cols
 	UserMemory string `json:"userMemory" octo:"label=User memory,type=enum,enum=tools|classifier|both"`
 	// The classifier's policy: what is worth remembering about a person and what is
-	// not. Replaces the built-in policy; the exchange, the facts already kept and
+	// not. Replaces the built-in policy; the message, the facts already kept and
 	// the shape of the answer are always supplied by the block. Requires userMemory
 	// classifier or both.
 	MemoryClassifierPrompt string `json:"memoryClassifierPrompt" octo:"label=Memory classifier prompt"`

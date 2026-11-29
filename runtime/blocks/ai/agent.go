@@ -1112,10 +1112,11 @@ func (a *aiAgent) Process(ctx context.Context, msg *types.Message) (*types.Messa
 	// runs — would arrive at its save with the clock already expired and store
 	// nothing, losing the conversation to a single warning line.
 	saveCtx := context.WithoutCancel(ctx)
+	defer sess.stopClassifier()
 
 	current := msg
 	for iter := 0; iter < a.maxIterations; iter++ {
-		messages = a.injectPending(runCtx, current, messages, iter, run)
+		messages = a.injectPending(runCtx, current, sess, messages, iter, run)
 		// The preamble is reserved rather than fitted: it rides in front of every
 		// request but is not part of the transcript, so the conversation has to fit
 		// what is left after it.
@@ -1237,7 +1238,7 @@ func (a *aiAgent) tryFinish(
 	out := foldResult(current, resp.Text)
 	// Before done: what was kept belongs to this answer, and a consumer that closes
 	// its progress display on done should not see memory arrive after it.
-	a.classifyMemory(saveCtx, out, sess, messages, resp.Text, iter)
+	a.joinClassifications(saveCtx, out, sess, iter)
 	a.report(runCtx, out, iter, eventDone, map[string]any{fieldText: resp.Text})
 	sess.recordTurn(saveCtx, current, resp.Text, iter+1, "")
 	a.persistMemory(saveCtx, current, sess, messages, meter, a.memoryCompaction)
@@ -1576,6 +1577,8 @@ func (a *aiAgent) initConversation(
 	messages = append(messages, core.LLMMessage{
 		Role: core.LLMRoleUser, Text: opening, Attachments: files,
 	})
+	// Classified from the moment it arrives, alongside the turns that answer it.
+	a.startClassifier(ctx, msg, sess, stored.Messages)
 
 	// The stored size was measured by the run that saved it, so seeding from it
 	// gives the first turn back a rate learned from real tokens. It is a rate, not

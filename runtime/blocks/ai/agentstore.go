@@ -150,6 +150,9 @@ type memorySession struct {
 	// resolved once, from the inbound message, and held for the run because the
 	// terminal saves outlive the request's context. See newMemorySession.
 	forwarded map[string]string
+	// classifier is this run's memory classifications in flight. Nil when the
+	// agent does not classify. See classifierRun.
+	classifier *classifierRun
 
 	// Checkpoint debounce state. lastAt and lastSize describe the last write.
 	mu        sync.Mutex
