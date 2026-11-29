@@ -70,6 +70,8 @@ const (
 	fieldText       = "text"
 	fieldTool       = "tool"
 	fieldToolCallID = "toolCallId"
+	// fieldName is what a memory event names the fact by.
+	fieldName = "name"
 	// fieldInput is the arguments the model asked a tool to run with, decoded. It
 	// rides on the call and on the authorization that holds the call, which is the
 	// whole point of the second one: a person is being shown the arguments.

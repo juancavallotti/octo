@@ -633,6 +633,19 @@ func titleFor(opening string) string {
 	return title
 }
 
+// validateUserMemoryMode rejects a userMemory that is not one of the modes, and a
+// classifier prompt on an agent with no classifier to read it.
+func validateUserMemoryMode(mode userMemoryMode, classifierPrompt string) error {
+	if !mode.valid() {
+		return fmt.Errorf("ai-agent userMemory must be %q, %q or %q, got %q",
+			userMemoryByTools, userMemoryByClassifier, userMemoryByBoth, mode)
+	}
+	if strings.TrimSpace(classifierPrompt) != "" && !mode.classifies() {
+		return errors.New("ai-agent memoryClassifierPrompt requires userMemory classifier or both")
+	}
+	return nil
+}
+
 // validateAgentMemoryConfig rejects a memory configuration that cannot mean what
 // it says, before the block is built.
 //
@@ -643,12 +656,8 @@ func titleFor(opening string) string {
 // from the block's address, was tried and reverted: see agentSettings.AgentID.
 func validateAgentMemoryConfig(cfg agentSettings) error {
 	mode := userMemoryMode(cfg.UserMemory)
-	if !mode.valid() {
-		return fmt.Errorf("ai-agent userMemory must be %q, %q or %q, got %q",
-			userMemoryByTools, userMemoryByClassifier, userMemoryByBoth, cfg.UserMemory)
-	}
-	if strings.TrimSpace(cfg.MemoryClassifierPrompt) != "" && !mode.classifies() {
-		return errors.New("ai-agent memoryClassifierPrompt requires userMemory classifier or both")
+	if err := validateUserMemoryMode(mode, cfg.MemoryClassifierPrompt); err != nil {
+		return err
 	}
 	if cfg.History != "" && cfg.History != historyRecord && cfg.History != historyOff {
 		return fmt.Errorf("ai-agent history must be %q or %q, got %q",
@@ -796,6 +805,29 @@ func userMemoryTools(mode userMemoryMode) []core.LLMTool {
 	}
 }
 
+// claimMemoryTool says whether a tool name is one of this agent's memory tools,
+// and, when it is one the agent was never handed, why it is refused.
+//
+// remember and forget are reserved under every mode but handed over only when the
+// model writes: a classifier-mode model asking for one asked for a tool it was
+// never given.
+func (a *aiAgent) claimMemoryTool(name string) (handled bool, refused string) {
+	if !a.userMemory.on() {
+		return false, ""
+	}
+	switch name {
+	case searchMemoryToolName:
+		return true, ""
+	case rememberToolName, forgetToolName:
+		if !a.userMemory.modelWrites() {
+			return true, "this agent does not keep memories itself"
+		}
+		return true, ""
+	default:
+		return false, ""
+	}
+}
+
 // runMemoryTool serves one of the built-in memory tools. handled is false for
 // any other name, so the caller falls through to the flow's own branches.
 //
@@ -809,19 +841,10 @@ func (a *aiAgent) runMemoryTool(
 	// flow that declared its own "remember" branch and never asked for user memory
 	// keeps it: the builder only rejects that collision when userMemory is on, so
 	// intercepting here regardless would break a flow that builds fine.
-	if !a.userMemory.on() {
+	if handled, refused := a.claimMemoryTool(call.Name); !handled {
 		return core.LLMToolResult{}, false
-	}
-	switch call.Name {
-	case searchMemoryToolName:
-	case rememberToolName, forgetToolName:
-		// Reserved under every mode, but only handed over when the model writes: a
-		// classifier-mode model asking for one asked for a tool it was never given.
-		if !a.userMemory.modelWrites() {
-			return errorResult(call, "this agent does not keep memories itself"), true
-		}
-	default:
-		return core.LLMToolResult{}, false
+	} else if refused != "" {
+		return errorResult(call, refused), true
 	}
 	if !sess.active() {
 		return errorResult(call, "memory is not available to this agent"), true
@@ -836,7 +859,7 @@ func (a *aiAgent) runMemoryTool(
 	}
 	switch call.Name {
 	case rememberToolName:
-		if _, err := sess.keep(ctx, msg, iter, memorySourceTool, args.Name, args.Value); err != nil {
+		if err := sess.keep(ctx, msg, iter, memorySourceTool, args.Name, args.Value); err != nil {
 			return errorResult(call, err.Error()), true
 		}
 		return core.LLMToolResult{ToolCallID: call.ID, Tool: call.Name, Content: "Remembered " + args.Name + "."}, true
@@ -873,13 +896,13 @@ const (
 // fail. The error is worded for the model, which is one of the two readers.
 func (s *memorySession) keep(
 	ctx context.Context, msg *types.Message, iter int, source, name, value string,
-) (string, error) {
+) error {
 	name, value = strings.TrimSpace(name), strings.TrimSpace(value)
 	if name == "" || value == "" {
-		return "", errors.New("name and value are both required")
+		return errors.New("name and value are both required")
 	}
 	if s.ref.UserID == "" {
-		return "", errors.New("there is no identified person to remember this about")
+		return errors.New("there is no identified person to remember this about")
 	}
 	action := memoryRemembered
 	_, err := s.store.PutMemory(s.with(ctx), s.ref, name, value, 0)
@@ -887,21 +910,21 @@ func (s *memorySession) keep(
 		action = memoryUpdated
 		existing, findErr := s.findMemory(ctx, name)
 		if findErr != nil {
-			return "", findErr
+			return findErr
 		}
 		_, err = s.store.PutMemory(s.with(ctx), s.ref, name, value, existing)
 	}
 	if err != nil {
 		slog.Warn("ai-agent could not store a user memory",
 			"block", s.agent.name, "name", name, "error", err)
-		return "", errors.New("could not store that memory")
+		return errors.New("could not store that memory")
 	}
 	slog.Info("ai-agent remembered", "block", s.agent.name, "agent", s.ref.AgentID,
 		"name", name, "source", source)
 	s.agent.report(ctx, msg, iter, eventMemory, map[string]any{
-		"action": action, "name": name, "value": value, "source": source,
+		"action": action, fieldName: name, "value": value, "source": source,
 	})
-	return action, nil
+	return nil
 }
 
 // findMemory returns the current version of a named memory.
@@ -936,7 +959,7 @@ func (s *memorySession) drop(
 	slog.Info("ai-agent forgot", "block", s.agent.name, "agent", s.ref.AgentID,
 		"name", name, "source", source)
 	s.agent.report(ctx, msg, iter, eventMemory, map[string]any{
-		"action": memoryForgotten, "name": name, "source": source,
+		"action": memoryForgotten, fieldName: name, "source": source,
 	})
 	return nil
 }

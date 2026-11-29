@@ -50,6 +50,8 @@ const (
 // A-MAC (arXiv 2603.04549) found that the strongest signal for admitting a memory
 // is whether the information is durable rather than transient, followed by whether
 // it is useful later, supported by what was actually said, and new.
+//
+//nolint:lll // prose the model reads; hard-wrapping it would change what it reads
 const defaultClassifierPrompt = `You maintain long-term memory about one person for an assistant that talks to them across many conversations. You are shown the facts already kept about them, some earlier conversation for context, and the newest exchange. Decide what, if anything, from the newest exchange should change what is kept.
 
 Keep a fact only when all of these hold:
@@ -150,7 +152,7 @@ func (a *aiAgent) applyClassified(
 	var err error
 	switch op.Op {
 	case classifierAdd, classifierUpdate:
-		_, err = sess.keep(ctx, msg, iter, memorySourceClassifier, op.Name, op.Value)
+		err = sess.keep(ctx, msg, iter, memorySourceClassifier, op.Name, op.Value)
 	case classifierDelete:
 		err = sess.drop(ctx, msg, iter, memorySourceClassifier, op.Name)
 	default:
@@ -174,7 +176,7 @@ func classifierOperations(resp *core.LLMResponse) ([]classifierOperation, error)
 			Operations []classifierOperation `json:"operations"`
 		}
 		if err := json.Unmarshal(call.Input, &args); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s arguments: %w", recordMemoriesToolName, err)
 		}
 		return args.Operations, nil
 	}
@@ -186,13 +188,7 @@ func classifierOperations(resp *core.LLMResponse) ([]classifierOperation, error)
 // to judge. The run's exchange is everything the person said since the opening —
 // a follow-up signalled mid-run included — and the final answer.
 func classifierInput(known []core.UserMemory, messages []core.LLMMessage, opening, answer string) string {
-	start := len(messages)
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == core.LLMRoleUser && messages[i].Text == opening {
-			start = i
-			break
-		}
-	}
+	start := openingIndex(messages, opening)
 	var b strings.Builder
 	b.WriteString("Facts already kept:\n")
 	if len(known) == 0 {
@@ -207,24 +203,35 @@ func classifierInput(known []core.UserMemory, messages []core.LLMMessage, openin
 	}
 	if len(earlier) > 0 {
 		b.WriteString("\nEarlier conversation, for context only:\n")
-		for _, line := range earlier {
-			b.WriteString(line)
-		}
+		b.WriteString(strings.Join(earlier, ""))
 	}
 	b.WriteString("\nNewest exchange:\n")
-	now := textTurns(messages[start:])
+	b.WriteString(strings.Join(newestExchange(messages[start:], opening, answer), ""))
+	return b.String()
+}
+
+// openingIndex finds where this run's exchange starts: the last user turn that is
+// the opening. A transcript that does not carry it starts the exchange at its end.
+func openingIndex(messages []core.LLMMessage, opening string) int {
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == core.LLMRoleUser && messages[i].Text == opening {
+			return i
+		}
+	}
+	return len(messages)
+}
+
+// newestExchange renders this run's turns. The final answer is usually already
+// the last of them; it is added only when the transcript stops short of it.
+func newestExchange(run []core.LLMMessage, opening, answer string) []string {
+	now := textTurns(run)
 	if len(now) == 0 && opening != "" {
 		now = []string{"user: " + opening + "\n"}
 	}
-	// The final answer is usually already the last turn of the transcript; it is
-	// added only when the caller's transcript stops short of it.
 	if last := "assistant: " + answer + "\n"; answer != "" && (len(now) == 0 || now[len(now)-1] != last) {
 		now = append(now, last)
 	}
-	for _, line := range now {
-		b.WriteString(line)
-	}
-	return b.String()
+	return now
 }
 
 // textTurns renders the user and assistant text of a stretch of conversation.
