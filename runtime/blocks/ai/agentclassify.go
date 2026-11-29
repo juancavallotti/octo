@@ -242,8 +242,6 @@ func (a *aiAgent) applyClassified(
 		err = sess.keep(ctx, msg, iter, memorySourceClassifier, op.Name, op.Value)
 	case classifierDelete:
 		err = sess.drop(ctx, msg, iter, memorySourceClassifier, op.Name)
-	default:
-		err = fmt.Errorf("unknown operation %q", op.Op)
 	}
 	if err != nil {
 		slog.Warn("ai-agent could not apply a classified memory",
@@ -251,6 +249,23 @@ func (a *aiAgent) applyClassified(
 		return false
 	}
 	return true
+}
+
+// validate checks one operation against the contract the tool describes.
+func (op classifierOperation) validate() error {
+	if strings.TrimSpace(op.Name) == "" {
+		return fmt.Errorf("a %q operation with no name", op.Op)
+	}
+	switch op.Op {
+	case classifierAdd, classifierUpdate:
+		if strings.TrimSpace(op.Value) == "" {
+			return fmt.Errorf("%s %q with no value", op.Op, op.Name)
+		}
+	case classifierDelete:
+	default:
+		return fmt.Errorf("unknown operation %q", op.Op)
+	}
+	return nil
 }
 
 // classifierOperations reads the forced tool call out of the classifier's answer.
@@ -264,6 +279,13 @@ func classifierOperations(resp *core.LLMResponse) ([]classifierOperation, error)
 		}
 		if err := json.Unmarshal(call.Input, &args); err != nil {
 			return nil, fmt.Errorf("%s arguments: %w", recordMemoriesToolName, err)
+		}
+		// All or nothing: an operation outside the contract says the answer did not
+		// follow it, and the rest of that answer is not to be trusted either.
+		for _, op := range args.Operations {
+			if err := op.validate(); err != nil {
+				return nil, err
+			}
 		}
 		return args.Operations, nil
 	}

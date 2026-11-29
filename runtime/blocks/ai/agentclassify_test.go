@@ -335,3 +335,18 @@ func TestMemoryClassifierDiscardsAnUnansweredRun(t *testing.T) {
 		t.Errorf("a refused run should keep nothing, got %v", stored)
 	}
 }
+
+// TestMemoryClassifierRejectsAnAnswerOutOfContract pins all or nothing: one bad
+// operation keeps the good ones before it from being applied.
+func TestMemoryClassifierRejectsAnAnswerOutOfContract(t *testing.T) {
+	path := eventsPath(nil)
+	_, stored, _ := runClassifierAgent(t, classifierAgentConfig("classifier", &path),
+		map[string]string{"city": "Lives in Lisbon."},
+		[]*core.LLMResponse{endTurnResp("Noted.")},
+		[]*core.LLMResponse{toolCallResp(recordMemoriesToolName, `{"operations":[`+
+			`{"op":"delete","name":"city"},{"op":"merge","name":"city","value":"x"}]}`)},
+	)
+	if got := storedValues(stored); got["city"] != "Lives in Lisbon." {
+		t.Errorf("stored = %v, want nothing applied from an answer out of contract", got)
+	}
+}

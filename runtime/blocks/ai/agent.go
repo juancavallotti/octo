@@ -679,13 +679,23 @@ func validateAgentConfig(cfg agentSettings) error {
 	return validateAgentMemoryConfig(cfg)
 }
 
+// decodeAgentSettings reads an ai-agent's settings and rejects any that cannot
+// mean what they say.
+func decodeAgentSettings(raw types.Settings) (agentSettings, error) {
+	var cfg agentSettings
+	if err := rejectSwitchUserMemory(raw); err != nil {
+		return cfg, err
+	}
+	if err := raw.DecodeStrict(&cfg); err != nil {
+		return cfg, err
+	}
+	return cfg, validateAgentConfig(cfg)
+}
+
 //nolint:ireturn // a BlockFactory returns the MessageProcessor interface
 func newAIAgent(raw types.Settings, deps core.BlockDeps) (core.MessageProcessor, error) {
-	var cfg agentSettings
-	if err := raw.DecodeStrict(&cfg); err != nil {
-		return nil, err
-	}
-	if err := validateAgentConfig(cfg); err != nil {
+	cfg, err := decodeAgentSettings(raw)
+	if err != nil {
 		return nil, err
 	}
 	b, err := newBuilder(deps)

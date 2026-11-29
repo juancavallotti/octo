@@ -100,6 +100,9 @@ const titleMaxLen = 80
 const (
 	preambleMaxMemories = 50
 	preambleMaxChars    = 8 << 10
+	// memoryNameMaxChars bounds a fact's name in the list. A name is a handle,
+	// and nothing stops whoever wrote it from making it a paragraph.
+	memoryNameMaxChars = 128
 )
 
 // turnAttrs is the JSON an engine attaches to a stored turn: what it does not
@@ -611,14 +614,17 @@ func (s *memorySession) memoryPreamble(ctx context.Context) []core.LLMMessage {
 func writeMemoryList(b *strings.Builder, memories []core.UserMemory) int {
 	start, shown := b.Len(), 0
 	for _, m := range memories {
-		used := b.Len() - start
-		if shown >= preambleMaxMemories || used >= preambleMaxChars {
+		name := clipRunes(m.Name, memoryNameMaxChars)
+		// What is left for the value once everything else on its line is paid for,
+		// including the ellipsis a clipped value gains.
+		room := preambleMaxChars - (b.Len() - start) - len(name) - len("- : \n") - len("…")
+		if shown >= preambleMaxMemories || room <= 0 {
 			break
 		}
 		b.WriteString("- ")
-		b.WriteString(m.Name)
+		b.WriteString(name)
 		b.WriteString(": ")
-		b.WriteString(clipRunes(m.Value, preambleMaxChars-(b.Len()-start)))
+		b.WriteString(clipRunes(m.Value, room))
 		b.WriteString("\n")
 		shown++
 	}
@@ -644,6 +650,17 @@ func titleFor(opening string) string {
 		title = strings.TrimSpace(title[:cut])
 	}
 	return title
+}
+
+// rejectSwitchUserMemory catches userMemory written as the true/false it used to
+// be, before decoding fails on its type with a sentence about JSON that names
+// none of the values that would fix it.
+func rejectSwitchUserMemory(raw types.Settings) error {
+	if _, ok := raw["userMemory"].(bool); !ok {
+		return nil
+	}
+	return fmt.Errorf("ai-agent userMemory is no longer true or false: set it to %q (what true meant), "+
+		"%q or %q, or leave it out for no user memory", userMemoryByTools, userMemoryByClassifier, userMemoryByBoth)
 }
 
 // validateUserMemoryMode rejects a userMemory that is not one of the modes, and a

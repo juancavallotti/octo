@@ -402,9 +402,9 @@ func TestAgentStoreConfigRequiresAgentID(t *testing.T) {
 			c.Settings["agentId"] = "support"
 			c.Settings["userMemory"] = "tools"
 		}},
-		{"userMemory as the old bool", "userMemory", func(c *types.BlockConfig) {
+		{"userMemory as an unknown mode", "userMemory", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
-			c.Settings["userMemory"] = "true"
+			c.Settings["userMemory"] = "sometimes"
 		}},
 		{"classifier prompt without the classifier", "memoryClassifierPrompt", func(c *types.BlockConfig) {
 			c.Settings["agentId"] = "support"
@@ -845,5 +845,19 @@ func TestAgentMemoryToolsReportMemoryEvents(t *testing.T) {
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("memory events =\n%v\nwant\n%v", events, want)
+	}
+}
+
+// TestAgentUserMemoryAsTheOldSwitch pins the migration diagnostic: a flow still
+// saying userMemory: true is told what to write instead, not that a bool is not
+// a string.
+func TestAgentUserMemoryAsTheOldSwitch(t *testing.T) {
+	cfg := storeAgentConfig("support")
+	cfg.Settings["userId"] = `"alice"`
+	cfg.Settings["userMemory"] = true
+	var seen []any
+	_, err := tryBuildBlock(agentRegistry(&seen), depsLLM(&scriptedLLM{}), cfg)
+	if err == nil || !strings.Contains(err.Error(), `"tools"`) {
+		t.Fatalf("want a build error naming the accepted values, got %v", err)
 	}
 }
