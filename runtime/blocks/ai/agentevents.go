@@ -82,7 +82,8 @@ var agentEventKinds = map[string]bool{
 	eventCustom: true, eventToolCall: true, eventToolResult: true,
 	eventToolAuthorization: true, eventTurnEnd: true,
 	eventCompactionStart: true, eventCompactionEnd: true, eventSignal: true,
-	eventThreadTitle: true, eventMemory: true, eventGuardrail: true, eventDone: true, eventError: true,
+	eventThreadTitle: true, eventMemory: true, eventMemoryStart: true, eventMemoryEnd: true,
+	eventGuardrail: true, eventDone: true, eventError: true,
 }
 
 // deltaKinds maps the provider's canonical stream vocabulary onto agent event

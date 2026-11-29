@@ -1235,6 +1235,9 @@ func (a *aiAgent) tryFinish(
 	}
 	slog.Info("ai-agent finished", "block", a.name, "iterations", iter+1)
 	out := foldResult(current, resp.Text)
+	// Before done: what was kept belongs to this answer, and a consumer that closes
+	// its progress display on done should not see memory arrive after it.
+	a.classifyMemory(saveCtx, out, sess, messages, resp.Text, iter)
 	a.report(runCtx, out, iter, eventDone, map[string]any{fieldText: resp.Text})
 	sess.recordTurn(saveCtx, current, resp.Text, iter+1, "")
 	a.persistMemory(saveCtx, current, sess, messages, meter, a.memoryCompaction)

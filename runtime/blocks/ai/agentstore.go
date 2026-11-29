@@ -693,6 +693,12 @@ func validateAgentMemoryConfig(cfg agentSettings) error {
 func (b *builder) configureAgentStore(block *aiAgent, cfg agentSettings) error {
 	block.agentID = strings.TrimSpace(cfg.AgentID)
 	block.userMemory = userMemoryMode(cfg.UserMemory)
+	if block.userMemory.classifies() {
+		block.classifierPrompt = strings.TrimSpace(cfg.MemoryClassifierPrompt)
+		if block.classifierPrompt == "" {
+			block.classifierPrompt = defaultClassifierPrompt
+		}
+	}
 	block.history = cfg.History
 	if block.history == "" {
 		if block.agentID == "" || cfg.MemoryVolatile {
