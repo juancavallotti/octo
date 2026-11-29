@@ -286,9 +286,10 @@ rather than leaving stale copies. This replaces the hand-rolled fact store in
 the last section; if you are starting now, use `userMemory`.
 
 Leaving the decision to the model means it remembers only when it thinks to.
-Set `userMemory: classifier` to have the block decide instead: after each
-answered run, one more model call reads the exchange and the facts already kept,
-then adds, corrects or drops facts by name. The model keeps `search_memory`.
+Set `userMemory: classifier` to have the block decide instead: each message the
+person sends goes through one more model call, alongside the agent's own turns,
+that reads it against the facts already kept and adds, corrects or drops facts by
+name when the run answers. The model keeps `search_memory`.
 `userMemory: both` does the two. `memoryClassifierPrompt` replaces the built-in
 policy with your own; see [the memory classifier](/reference/blocks/ai#the-memory-classifier).
 

@@ -45,7 +45,7 @@ Lets an LLM accomplish a task by calling flow branches as tools in a loop. Each 
 | `userId` | `expression` (string) | No | none | Who the agent is talking to. Scopes user memory and labels stored conversations, so the platform can list one person's threads. |
 | `history` | enum `record` \| `off` | No | `record` with `agentId` | Whether completed turns are appended to durable conversation history. Unlike working memory this record is **never compacted**, so it stays readable after the agent has summarized its own context away. Requires `agentId`; defaults to `off` when the block declares no `agentId`, and when `memoryVolatile` is set. |
 | `forwardContext` | `expression` (map) | No | none | Opaque context forwarded with every agent memory call. Evaluated once per run against the inbound message, so a value the flow already holds — an encryption key, a tenant — reaches the memory service without the runtime keeping a copy of it. What the service does with it is the service's business; the runtime only carries it. Requires `agentId`. |
-| `userMemory` | `tools` \| `classifier` \| `both` | No | none (off) | Keep curated facts about a person and carry them into later conversations. `tools` gives the model `remember`, `forget` and `search_memory` and lets it decide; `classifier` decides after each finished exchange and leaves the model only `search_memory`; `both` does the two. See [user memory](#user-memory). Requires `agentId` and `userId`. |
+| `userMemory` | `tools` \| `classifier` \| `both` | No | none (off) | Keep curated facts about a person and carry them into later conversations. `tools` gives the model `remember`, `forget` and `search_memory` and lets it decide; `classifier` decides from each message the person sends and leaves the model only `search_memory`; `both` does the two. See [user memory](#user-memory). Requires `agentId` and `userId`. |
 | `memoryClassifierPrompt` | string | No | built-in policy | What the classifier keeps and what it skips. Replaces the built-in policy; the block always supplies the exchange, the facts already kept and the answer's shape. Requires `userMemory: classifier` or `both`. See [the memory classifier](#the-memory-classifier). |
 | `tools` | list | Yes, unless `providerTools` is set | none | Tool branches (below). |
 | `providerTools` | list | No | none | Server-side tools the connector's provider runs during a turn, such as web search: a list of `{type, settings}` from the connector's catalogue. A type or setting the connector does not know **fails the build**. See [provider tools](#provider-tools). |
@@ -231,7 +231,7 @@ caller with no configuration.
 | `compaction_start` | The agent is about to shrink its own conversation | `strategy`, `before`, `contextTokens`, `contextMaxTokens` |
 | `compaction_end` | It finished | the same, plus `after` and `dropped` |
 | `signal` | Something was posted to the run from outside it | `signal` (`context`, `stop`, `authorize` or `unanswered`), `text`; an `authorize` signal carries `authorizationId` and `allowed` instead |
-| `memory_start` | The [memory classifier](#the-memory-classifier) is about to read the finished exchange | none |
+| `memory_start` | The run answered and the [memory classifier](#the-memory-classifier)'s decisions are about to be applied | none |
 | `memory` | A fact about the person was kept, corrected or dropped, by the model's tools or the classifier | `action` (`remembered`, `updated` or `forgotten`), `name`, `value` (not on `forgotten`), `source` (`tool` or `classifier`) |
 | `memory_end` | The classifier finished | `count`, the number of changes it made |
 | `guardrail` | The agent fell back to `default` | `reason` |
@@ -312,11 +312,12 @@ What is placed there is **bounded**: the most recent memories up to a fixed coun
 
 ### The memory classifier
 
-With `userMemory: classifier` the model no longer decides what to keep. After
-each run that finishes with an answer, the block makes one more model call that
-reads the facts already kept, up to ten earlier turns of the conversation for
-context, and the run's exchange. It answers with `add`, `update` and `delete`
-operations, which are applied by name exactly as `remember` and `forget` are.
+With `userMemory: classifier` the model no longer decides what to keep. Every
+message the person sends, the opening and any follow-up handed to the run, is
+classified by one more model call. The call reads the facts already kept, up
+to ten earlier turns of the conversation for context, and that message. It
+answers with `add`, `update` and `delete` operations, which are applied by name
+exactly as `remember` and `forget` are.
 The model keeps `search_memory`, and loses `remember` and `forget`. Set
 `userMemory: both` to keep the tools as well.
 
@@ -337,18 +338,24 @@ The model keeps `search_memory`, and loses `remember` and `forget`. Set
 Without `memoryClassifierPrompt` the classifier uses a built-in policy. It keeps
 a fact only when the person stated or confirmed it, it stays true beyond this
 conversation, and it is not already kept. It skips greetings, passing moods,
-one-off requests and secrets, and leaves most exchanges unchanged. The
+one-off requests and secrets, and leaves most messages unchanged. The
 policy follows [Mem0](https://arxiv.org/abs/2504.19413), which extracts from the
-newest exchange and reconciles against what is stored, and
+newest message and reconciles against what is stored, and
 [A-MAC](https://arxiv.org/abs/2603.04549), which found durability the strongest
 signal for what is worth admitting.
 
-The classifier runs before `done`, between `memory_start` and `memory_end`, so
-the response waits for it. It is a billed model call on the agent's own
+Each classification starts when its message arrives and runs alongside the
+agent's own turns. The classifier never reads the answer: a fact counts only
+when the person said or confirmed it, and a confirmation answers an earlier turn
+it can already see. When the run answers, the block waits for any call still in
+flight and applies the decisions in the order the messages arrived, between
+`memory_start` and `memory_end`, before `done`. The answer usually takes longer
+than the classification, so the wait is usually none. It is a billed model call on the agent's own
 connector, traced with the purpose `memory-classification`. A classifier call
 that fails, or answers without its tool, keeps nothing and does not affect the
 answer. A run that ends without an answer — a refusal, a stop, running out of
-turns — is not classified.
+turns — keeps nothing: calls still running are cancelled and finished ones are
+discarded, so you can pay for a classification that is never applied.
 
 ### The opening turn
 

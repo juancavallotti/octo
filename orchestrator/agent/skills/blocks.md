@@ -196,7 +196,7 @@ alone — the result arrives later as a signed webhook, which
   agentId: support                 # opts into first-class memory; never derived
   userId: vars.userId              # CEL — who the facts are about
   userMemory: classifier           # tools (the model calls remember/forget), classifier
-                                   # (a model call after each answered run decides what to
+                                   # (a model call per message the person sends decides what to
                                    # keep; the model keeps only search_memory) or both.
                                    # Omit for no user memory.
   # optional, classifier/both only: the keep/skip policy. Omit for the built-in one.
