@@ -115,7 +115,14 @@ func (c *Connector) Start(ctx context.Context, config types.ConnectorConfig) err
 	}
 	c.thinking = thinking
 
-	cc := &genai.ClientConfig{APIKey: set.APIKey, Backend: genai.BackendGeminiAPI}
+	// The model is free text, so we stay on v1beta: preview models, the -latest
+	// aliases and some request features exist only there, and the SDK's v1
+	// default would reject them.
+	cc := &genai.ClientConfig{
+		APIKey:      set.APIKey,
+		Backend:     genai.BackendGeminiAPI,
+		HTTPOptions: genai.HTTPOptions{APIVersion: "v1beta"},
+	}
 	if set.BaseURL != "" {
 		cc.HTTPOptions.BaseURL = set.BaseURL
 	}
