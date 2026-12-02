@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/juancavallotti/octo/compare/v0.12.0...v0.12.1) (2026-12-02)
+
+
+### Features
+
+* **ai:** memory classifier for agent user memory, with memory events ([#663](https://github.com/juancavallotti/octo/issues/663)) ([eeb4566](https://github.com/juancavallotti/octo/commit/eeb4566ca5561ebff9786c8729d97b9024ff59ca))
+
 ## [0.12.0](https://github.com/juancavallotti/octo/compare/v0.11.17...v0.12.0) (2026-11-28)
 
 
