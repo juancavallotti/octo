@@ -74,6 +74,29 @@ using Conventional Commits.
 - `publish-charts` — both Helm charts to `ghcr.io/juancavallotti/charts`, after
   verifying every stamped chart version matches the tag.
 
+Every image job above pushes to **two registries**, Docker Hub
+(`docker.io/juancavallotti/<image>`) and GitHub Container Registry
+(`ghcr.io/juancavallotti/<image>`), and a version tag carries the same digest on
+both. This starts with the first release after 0.12.1; earlier releases are on
+Docker Hub only. To put an older digest on ghcr, copy it rather than rebuild it:
+`docker buildx imagetools create -t ghcr.io/juancavallotti/<image>:<version>
+docker.io/juancavallotti/<image>@<digest>`, from a machine logged in to both. The
+guarantee covers version tags, not `:latest`: the two registries' `:latest` are
+written in separate steps, so two release runs that overlap can leave them on
+different releases until the next one. The
+single-build jobs list both registries' tags on their one `build-push-action`;
+`publish-paas-images` assembles each manifest on Docker Hub and carbon-copies it to
+ghcr, then fails if the two digests differ. ghcr is there for consumers that pin by
+digest and cannot rely on Docker Hub: Cloud Build pulls Docker Hub images through
+`mirror.gcr.io`, anonymously from shared addresses, and gets 429 Too Many Requests.
+Never build an image a second time for ghcr — a rebuild does not reproduce the
+digest.
+
+ghcr pushes authenticate with the job's `GITHUB_TOKEN` (`packages: write`), so they
+need no secret. A package ghcr has not seen before is created **private**: after the
+first release that pushes a new image, make its package public once under the
+package's settings on GitHub. Until then anonymous pulls of it fail.
+
 Cloud Build publishes the same images and chart into the project's private Artifact
 Registry on the same tag (`cloudbuild.yaml`). Its image list and this workflow's are
 separate lists that must agree; when you add an image, add it to both.
