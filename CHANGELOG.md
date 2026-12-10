@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.2](https://github.com/juancavallotti/octo/compare/v0.12.1...v0.12.2) (2026-12-10)
+
+
+### Documentation
+
+* document the ghcr.io copies of the released images ([7dd210e](https://github.com/juancavallotti/octo/commit/7dd210e2a2cee60584f31292a3a0c713b13dcba6))
+* say where the ghcr copies start and what they do not cover ([1fd890f](https://github.com/juancavallotti/octo/commit/1fd890fdf2b0826cd614d27d7efb1a79256cb0cf))
+
 ## [0.12.1](https://github.com/juancavallotti/octo/compare/v0.12.0...v0.12.1) (2026-12-02)
 
 
