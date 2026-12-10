@@ -61,10 +61,11 @@ The public images, both the `-paas` platform set and the three cluster-less ones
 are built by the GitHub Actions release workflow
 (`.github/workflows/release.yml`) on every version tag, as multi-arch builds
 (`linux/amd64` and `linux/arm64`) tagged with the release version and `latest`,
-and pushed to public Docker Hub. The same push also goes to GitHub Container
-Registry, so every public image is available as `ghcr.io/juancavallotti/<image>`
-with the same tags and the same digest as on Docker Hub. Pull from ghcr when
-Docker Hub's rate limits get in your way.
+and pushed to public Docker Hub. Releases after 0.12.1 also push to GitHub
+Container Registry, so those images are available as
+`ghcr.io/juancavallotti/<image>` with the same version tags and the same digest
+as on Docker Hub. Pull from ghcr when Docker Hub's rate limits get in your way.
+Releases up to 0.12.1 are on Docker Hub only.
 
 ### Where the Go binaries come from
 

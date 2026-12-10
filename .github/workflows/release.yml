@@ -21,12 +21,9 @@ permissions:
   contents: read
 
 # Every image is published to two registries: Docker Hub (docker.io/juancavallotti)
-# and GitHub Container Registry (ghcr.io/juancavallotti). The second exists for
-# consumers whose Docker Hub pulls are not their own to rate-limit — Cloud Build
-# reaches Docker Hub through mirror.gcr.io, anonymously and from addresses shared
-# with every other Google Cloud customer, and that quota answers 429. Those
-# consumers pin an image by digest, so a ghcr tag must carry the same digest as its
-# Docker Hub twin: each image is pushed to both from ONE build (or, for the
+# and GitHub Container Registry (ghcr.io/juancavallotti). A version tag carries the
+# same digest on both, so an image pinned by digest can be pulled from either: each
+# image is pushed to both from ONE build (or, for the
 # per-architecture images, copied verbatim once assembled), never built twice.
 #
 # A new ghcr package is private. Make it public once, by hand, in the package's
