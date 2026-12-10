@@ -1,7 +1,7 @@
 {
   "name": "desktop",
   "productName": "Octo",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "private": true,
   "description": "Octo Desktop — the standalone editor as a native app with a working folder",
   "main": "dist/main/index.js",
