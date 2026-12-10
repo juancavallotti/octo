@@ -20,6 +20,17 @@ on:
 permissions:
   contents: read
 
+# Every image is published to two registries: Docker Hub (docker.io/juancavallotti)
+# and GitHub Container Registry (ghcr.io/juancavallotti). The second exists for
+# consumers whose Docker Hub pulls are not their own to rate-limit — Cloud Build
+# reaches Docker Hub through mirror.gcr.io, anonymously and from addresses shared
+# with every other Google Cloud customer, and that quota answers 429. Those
+# consumers pin an image by digest, so a ghcr tag must carry the same digest as its
+# Docker Hub twin: each image is pushed to both from ONE build (or, for the
+# per-architecture images, copied verbatim once assembled), never built twice.
+#
+# A new ghcr package is private. Make it public once, by hand, in the package's
+# settings on GitHub; later pushes keep that visibility.
 jobs:
   release-check:
     runs-on: ubuntu-latest
@@ -48,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Pushing the same images to ghcr.io under this repository's owner.
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -58,6 +71,12 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # ghcr.io, the second destination: see the note above `jobs:`.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: ver
         run: |
           REF="${{ inputs.tag || github.ref_name }}"
@@ -71,6 +90,8 @@ jobs:
           tags: |
             docker.io/juancavallotti/octo:${{ steps.ver.outputs.version }}
             docker.io/juancavallotti/octo:latest
+            ghcr.io/juancavallotti/octo:${{ steps.ver.outputs.version }}
+            ghcr.io/juancavallotti/octo:latest
 
   # Publish the runtime-only image so users can run integrations from Docker
   # without the editor or a cluster. Same Dockerfile as the cluster's
@@ -92,6 +113,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Pushing the same images to ghcr.io under this repository's owner.
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -102,6 +125,12 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # ghcr.io, the second destination: see the note above `jobs:`.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: ver
         run: |
           REF="${{ inputs.tag || github.ref_name }}"
@@ -120,8 +149,12 @@ jobs:
           tags: |
             docker.io/juancavallotti/octo-runtime:${{ steps.ver.outputs.version }}
             docker.io/juancavallotti/octo-runtime:latest
+            ghcr.io/juancavallotti/octo-runtime:${{ steps.ver.outputs.version }}
+            ghcr.io/juancavallotti/octo-runtime:latest
             docker.io/juancavallotti/octo-devruntime-paas:${{ steps.ver.outputs.version }}
             docker.io/juancavallotti/octo-devruntime-paas:latest
+            ghcr.io/juancavallotti/octo-devruntime-paas:${{ steps.ver.outputs.version }}
+            ghcr.io/juancavallotti/octo-devruntime-paas:latest
 
   # Publish the API-delegating runtime: the flavour whose platform capabilities
   # all come from an HTTP API the operator implements (RUNTIME_SERVICES_MODULE=api,
@@ -143,6 +176,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Pushing the same images to ghcr.io under this repository's owner.
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -153,6 +188,12 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # ghcr.io, the second destination: see the note above `jobs:`.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - id: ver
         run: |
           REF="${{ inputs.tag || github.ref_name }}"
@@ -169,8 +210,12 @@ jobs:
           tags: |
             docker.io/juancavallotti/octo-api:${{ steps.ver.outputs.version }}
             docker.io/juancavallotti/octo-api:latest
+            ghcr.io/juancavallotti/octo-api:${{ steps.ver.outputs.version }}
+            ghcr.io/juancavallotti/octo-api:latest
             docker.io/juancavallotti/octo-api-paas:${{ steps.ver.outputs.version }}
             docker.io/juancavallotti/octo-api-paas:latest
+            ghcr.io/juancavallotti/octo-api-paas:${{ steps.ver.outputs.version }}
+            ghcr.io/juancavallotti/octo-api-paas:latest
 
   # Publish the PaaS-side images — the editor, orchestrator, log aggregator,
   # schema applier, embedding server, and the k8s-flavoured runtime the
@@ -341,12 +386,20 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # Pushing the same images to ghcr.io under this repository's owner.
+      packages: write
     steps:
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # ghcr.io, the second destination: see the note above `jobs:`.
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/download-artifact@v4
         with:
           path: digests
@@ -379,7 +432,21 @@ jobs:
               -t "docker.io/juancavallotti/$image:$version" \
               -t "docker.io/juancavallotti/$image:latest" \
               $refs
-            docker buildx imagetools inspect "docker.io/juancavallotti/$image:$version"
+            digest="$(docker buildx imagetools inspect "docker.io/juancavallotti/$image:$version" --format '{{.Manifest.Digest}}')"
+            # One source that is an index makes imagetools create a carbon copy:
+            # the index is pushed to ghcr as it is, so it keeps its digest.
+            # Assembling it again from the per-architecture digests would only
+            # probably produce the same bytes.
+            docker buildx imagetools create \
+              -t "ghcr.io/juancavallotti/$image:$version" \
+              -t "ghcr.io/juancavallotti/$image:latest" \
+              "docker.io/juancavallotti/$image@$digest"
+            ghcr="$(docker buildx imagetools inspect "ghcr.io/juancavallotti/$image:$version" --format '{{.Manifest.Digest}}')"
+            if [ "$ghcr" != "$digest" ]; then
+              echo "::error::$image is $digest on Docker Hub but $ghcr on ghcr.io"
+              exit 1
+            fi
+            echo "$image: $digest on both registries"
           done
 
   # Publish both Helm charts to GitHub Container Registry, so the stack can be
