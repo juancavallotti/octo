@@ -303,7 +303,7 @@ jobs:
       - uses: azure/setup-helm@v4
         with:
           # renovate: datasource=github-releases depName=helm/helm
-          version: v3.22.1
+          version: v3.22.2
       - name: Install kubeconform and Task
         env:
           # renovate: datasource=github-releases depName=yannh/kubeconform
@@ -332,7 +332,7 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           # renovate: datasource=github-releases depName=hashicorp/terraform extractVersion=^v(?<version>.*)$
-          terraform_version: 1.17.2
+          terraform_version: v1.17.3
           terraform_wrapper: false
       - name: Install Task
         run: |
