@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/alicebob/miniredis/v2 v2.41.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.56.0
