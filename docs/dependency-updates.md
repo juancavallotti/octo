@@ -19,7 +19,7 @@ Renovate rejects options the current one accepts. It watches:
 
 | Ecosystem | Where |
 | --- | --- |
-| Go modules and the `go` directive | `go.mod`, `orchestrator/`, `observability/`, `iam/`, `sidecars/` |
+| Go modules and the `go` directive | `go.mod`, `orchestrator/`, `observability/`, `iam/`, `sidecars/`, `octopaas/` |
 | npm (pnpm workspace) and `packageManager` | every `package.json`, `pnpm-lock.yaml` |
 | Node version | `.nvmrc` files, `node:` base images |
 | Container images | every `Dockerfile*`, third-party images in `helm/values.yaml`, Cloud Build steps |
