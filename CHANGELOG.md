@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.4](https://github.com/juancavallotti/octo/compare/v0.12.3...v0.12.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **orchestrator:** support pinning to runtimes 0.11.15 through 0.12.3 ([ad5dba3](https://github.com/juancavallotti/octo/commit/ad5dba3046d0faf43576f6510174fbffcf63641a))
+* **orchestrator:** support pinning to runtimes 0.11.15 through 0.12.3 ([dd51131](https://github.com/juancavallotti/octo/commit/dd511313e4f2896843bd3fb7dcbe2cf80b90f677))
+
 ## [0.12.3](https://github.com/juancavallotti/octo/compare/v0.12.2...v0.12.3) (2026-12-23)
 
 
