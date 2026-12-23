@@ -22,7 +22,7 @@ inputs:
 runs:
   using: composite
   steps:
-    # v6 reads the `toolchain` directive, so it installs go1.27.4 directly
+    # v6 reads the `toolchain` directive, so it installs go1.27.5 directly
     # instead of installing the `go` line's 1.27.0 and letting GOTOOLCHAIN
     # download the real one on the first command.
     - if: inputs.save != 'true'

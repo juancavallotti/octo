@@ -85,6 +85,14 @@
       groupName: 'CI tooling',
       matchDepNames: ['helm/helm', 'hashicorp/terraform', 'yannh/kubeconform', 'golang.org/x/vuln'],
     },
+    {
+      // The github-actions manager reads setup-helm and setup-terraform inputs on
+      // its own, which duplicates the annotated versions and misses cloudbuild.yaml.
+      description: 'Helm and Terraform versions belong to the CI tooling group',
+      matchManagers: ['github-actions'],
+      matchDepNames: ['helm', 'terraform'],
+      enabled: false,
+    },
 
     // ── Stateful third-party images: majors are data migrations ────────────────
     {
