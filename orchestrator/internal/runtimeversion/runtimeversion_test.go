@@ -108,11 +108,11 @@ func TestPinnable(t *testing.T) {
 		// The install's release, then the supported ones no newer than it.
 		{"0.11.14", []string{"0.11.14", "0.11.13"}},
 		// A release the file does not list yet is still pinnable on its own install.
-		{"0.11.15", []string{"0.11.15", "0.11.14", "0.11.13"}},
+		{"999.0.0", append([]string{"999.0.0"}, supported...)},
 		// Nothing newer than the install.
 		{"0.11.13", []string{"0.11.13"}},
 		// An install that cannot say which release it runs offers the list.
-		{"dev", []string{"0.11.14", "0.11.13"}},
+		{"dev", supported},
 	}
 	for _, tc := range cases {
 		if got := Pinnable(tc.current); !slices.Equal(got, tc.want) {
