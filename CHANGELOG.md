@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.12.3](https://github.com/juancavallotti/octo/compare/v0.12.2...v0.12.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** build with Go 1.27.5 ([ec2a152](https://github.com/juancavallotti/octo/commit/ec2a152d484478290f978a70d20f4b91f4560a8f))
+* **deps:** December security updates ([c37cea6](https://github.com/juancavallotti/octo/commit/c37cea687407525a5a6a624f9c5f9d7a492610ed))
+* **deps:** update fumadocs and lucide-react ([25910f1](https://github.com/juancavallotti/octo/commit/25910f16d613e66e74c4d49a5eedf39f45fa4dab))
+* **deps:** update Go modules ([53800ca](https://github.com/juancavallotti/octo/commit/53800cac794e8c745952fbb39268f57b2db41e5f))
+* **deps:** update golang.org/x/net to v0.64.0 ([40d49d0](https://github.com/juancavallotti/octo/commit/40d49d0edc2ffe43bfcb7749c7b9a1e5e6f0c68f))
+* **deps:** update Next.js to v16.5.3 ([790f6b9](https://github.com/juancavallotti/octo/commit/790f6b9592ec41c43f358b01dbddb3fb20a07400))
+
 ## [0.12.2](https://github.com/juancavallotti/octo/compare/v0.12.1...v0.12.2) (2026-12-10)
 
 
