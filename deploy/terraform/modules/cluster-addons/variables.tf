@@ -59,7 +59,7 @@ variable "cert_manager_version" {
   type        = string
   description = "cert-manager chart version. Pinned for the same reason as ingress-nginx."
   # renovate: datasource=helm depName=cert-manager registryUrl=https://charts.jetstack.io
-  default = "v1.21.3"
+  default = "v1.22.0"
 }
 
 variable "trust_manager_version" {
