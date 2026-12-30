@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Order lookup</title>
+<h1>Order lookup</h1>
+<p id="status">Waiting for the first event</p>
+<pre></pre>
+<script type="module">
+  const status = document.querySelector('#status');
+  const log = document.querySelector('pre');
+  const slot = new URLSearchParams(location.search).get('reader');
+  const store = slot ? localStorage : sessionStorage;
+  const key = 'order:' + location.hash + ':' + (slot ?? 'tab');
+  const saved = JSON.parse(store.getItem(key)) ?? { last: '0', text: '' };
+  log.textContent = saved.text;
+  status.textContent = saved.status ?? 'Waiting for the first event';
+  const source = new EventSource('/events?after=' + saved.last);
+  source.onmessage = event => {
+    const { type, text } = JSON.parse(event.data);
+    if (BigInt(event.lastEventId) !== BigInt(saved.last) + 1n) {
+      source.close();
+      status.textContent = 'Unexpected event number. Reload to resume.';
+      return;
+    }
+    saved.last = event.lastEventId;
+    saved.text += saved.last + ' ' + type + ' ' + text + '\n';
+    saved.status = type;
+    store.setItem(key, JSON.stringify(saved));
+    log.textContent = saved.text;
+    status.textContent = type;
+    if (['run.completed', 'run.failed', 'run.cancelled'].includes(type)) source.close();
+  };
+  source.onerror = () => {
+    if (source.readyState === EventSource.CLOSED && !saved.status?.startsWith('run.')) {
+      status.textContent = 'Stream closed. Reload to resume.';
+    }
+  };
+</script>
