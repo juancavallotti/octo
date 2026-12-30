@@ -1,0 +1,54 @@
+---
+title: "Reopen an agent stream in two tabs"
+description: "Keep one order lookup running while two browsers disconnect and resume at different events."
+---
+
+Run the [order lookup flow](https://github.com/juancavallotti/octo/blob/main/samples/ai-agent-sse.yaml) once and open its progress in two tabs. Close both tabs while the agent works, then reopen either one to catch up.
+
+The [sample client](https://github.com/juancavallotti/octo/tree/main/samples/ai-agent-replay) owns the POST to Octo. It records the flow's agent and answer frames in a local Hexagon run. Each browser reads from that run and can disconnect without closing the POST. The flow and its connector settings stay unchanged.
+
+## Run it
+
+Use Node 24, a [local Hexagon workspace](https://docs.hexagon.autos/en/start/local) and the Octo CLI. Run these commands from the repository root.
+
+First check the reader and recorder offline. This step needs no account or SDK.
+
+```sh
+node --test samples/ai-agent-replay/replay.test.mjs
+```
+
+To try a live order, set `ANTHROPIC_API_KEY` in the terminal that runs Octo. This calls the model and can incur charges. Keep the flow on loopback and use the supplied fictional order data. The local viewer has no login. The sample stores agent frames and answer text, so use a disposable workspace.
+
+```sh
+HTTP_HOST=127.0.0.1 HTTP_PORT=8080 octo run --config samples/ai-agent-sse.yaml
+```
+
+In another terminal install the SDK in the sample directory. Leave the model key in the first terminal.
+
+```sh
+npm install --prefix samples/ai-agent-replay --no-save --package-lock=false \
+  https://github.com/NexusFox88/Hexagon/releases/download/sdk-v0.2.0/hexagon-agent-sdk-0.2.0.tgz
+node samples/ai-agent-replay/order.mjs
+```
+
+The command starts one lookup for order A-1 and prints a local URL. Save the run ID after the hash sign. Keep this process running.
+
+## Disconnect the readers
+
+1. Open the printed URL twice. Insert `?reader=left` before the hash sign in one copy and `?reader=right` in the other. Keep the same port and run ID.
+2. Close the left tab when you see `agent.claimed`. Let the right tab receive a tool event, then close it too.
+3. Reopen the two URLs. Compare the numbered lines. You should see one claim, the order lookup and its result, one answer and `run.completed`.
+
+The viewer saves each named reader's text and cursor together in local storage. Without a reader name it uses tab session storage. The first request uses `after`. Subsequent requests take the browser's `Last-Event-ID` header in preference to the original URL. Only a committed event gets an ID. The viewer ends each response after one page so you can see the reconnects in the network panel.
+
+## Reopen a recorded order
+
+After the answer arrives, stop both processes. Start a fresh viewer with the saved ID and open the new URL.
+
+```sh
+node samples/ai-agent-replay/order.mjs --view RUN_ID
+```
+
+This reads the recorded frames without calling Octo. Running the command without `--view` starts a new order.
+
+A browser disconnect and an upstream disconnect have different consequences. Octo's own `maxDuration` still applies to the original POST. If that connection ends before a complete answer, the recorder leaves the outcome open. Check the existing order before trying again. The agent's `done` frame alone does not prove that the flow returned an answer.
